@@ -1,0 +1,1588 @@
+/* =====================================================================
+   ПЯТНАШКИ-РОГАЛИК · Каменное подземелье (пиксельный скин на menutile.png)
+   Рамки, панели, кнопки, плашки и слоты собраны из тайлсета menutile.png:
+   нарезки лежат в img/ui/ и подключаются через border-image (1:1 пиксель).
+   Здесь только вёрстка, стили, анимации и графика.
+   Игровая логика (урон, подсветка, механики) — без изменений.
+   ===================================================================== */
+
+/* Пиксельный шрифт для кнопок, заголовков и плашек (кириллица + латиница).
+   Мелкие подсказки и тултипы остаются на Rubik — пиксель на них не читается. */
+@font-face {
+  font-family: 'Handjet';
+  src: url('img/fonts/Handjet-var-cyrillic.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Handjet';
+  src: url('img/fonts/Handjet-var-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+:root {
+  /* 406px — вертикальная обвязка (шапка, счётчики, рама, скиллбар 92px, «Завершить ход», журнал)
+     вместе с зазорами сетки 4×4 и её внутренним полем: столько занимает всё, кроме
+     самих плиток, поэтому 4 плитки со всем хозяйством влезают в окно без прокрутки
+     (проверяется аудитом на 1280×720…1920×1080). */
+  --tile: clamp(54px, min(calc((100dvh - 406px) / 4), calc((100vw - 520px) / 4), 94px), 94px);
+  --gap: 6px;
+  --ink: #e9dcc0;
+  --ink-dim: #a99a80;
+  --gold: #ffd166;
+  --emerald: #5fffb4;
+  --blood: #ff7676;
+  --font-title: 'Handjet', 'Philosopher', Georgia, 'Times New Roman', serif; /* кнопки, заголовки, имена */
+  --font-ui: 'Rubik', system-ui, -apple-system, 'Segoe UI', sans-serif;       /* подсказки и мелкий текст */
+  --font-pixel: 'Press Start 2P', 'Rubik', 'Courier New', monospace; /* цифры/бейджи: однозначные 8-битные цифры */
+  --tex-noise: none;   /* задаются скриптом installTextures() через SVG feTurbulence */
+  --tex-bricks: none;
+  --tex-paper: none;
+  /* нарезки menutile.png (img/ui) — 9-slice, slice = угловой отступ */
+  --ui-panel-brown: url('img/ui/panel-brown.png');         /* коричневая панель с клёпками, slice 14 */
+  --ui-panel-dark: url('img/ui/panel-dark.png');           /* тёмная панель, тонкая сталь, slice 7 */
+  --ui-panel-riveted: url('img/ui/panel-riveted.png');     /* тёмная панель с клёпками, slice 7 */
+  --ui-bar-dark: url('img/ui/bar-dark.png');               /* кнопка: тёмная сталь, slice 6 */
+  --ui-bar-brown: url('img/ui/bar-brown.png');             /* кнопка: коричневая, slice 6 */
+  --ui-bar-gold: url('img/ui/bar-gold.png');               /* кнопка: сталь + золотые углы, slice 6 */
+  --ui-bar-gold-brown: url('img/ui/bar-gold-brown.png');   /* кнопка: дерево + золотые углы, slice 6 */
+  --ui-bar-hot: url('img/ui/bar-gold-hot.png');            /* кнопка: багровая сталь + золотые углы, slice 6 */
+  --ui-plaque-tan: url('img/ui/plaque-tan.png');           /* пергаментная плашка-заголовок, slice 8 */
+  --ui-plaque-rivets: url('img/ui/plaque-rivets.png');     /* пергаментная вывеска с клёпками, slice 8 */
+  --ui-bar-tan: url('img/ui/bar-tan.png');                 /* узкая пергаментная лента, slice 5 */
+  --ui-slot: url('img/ui/slot.png');                       /* тёмный слот, slice 5 */
+  --ui-slot-brown: url('img/ui/slot-brown.png');           /* коричневый слот, slice 5 */
+  --ui-hbar: url('img/ui/hbar.png');                       /* стальная черта-разделитель */
+}
+body {
+  min-height: 100dvh;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: var(--ink);
+  background-color: #131117;
+  background-image:
+    radial-gradient(120% 80% at 50% -10%, rgba(255, 170, 80, 0.16), transparent 55%),
+    radial-gradient(90% 70% at 50% 115%, rgba(0, 0, 0, 0.64), transparent 60%),
+    url('img/ui/bg-bricks.png');
+  background-size: cover, cover, 256px 152px;
+  background-attachment: fixed;
+  background-repeat: no-repeat, no-repeat, repeat;
+  image-rendering: pixelated;
+  overflow-x: auto; /* ПК-версия: на узком окне появляется горизонтальная прокрутка, а не ломается вёрстка */
+}
+body::before { /* каменная крупа поверх кладки */
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-image: var(--tex-noise); background-size: 180px 180px;
+  opacity: 0.45; mix-blend-mode: overlay;
+}
+body::after { /* виньетка */
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(120% 100% at 50% 45%, transparent 42%, rgba(0, 0, 0, 0.58) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.38), transparent 16%, transparent 84%, rgba(0, 0, 0, 0.5));
+}
+.hidden { display: none !important; }
+[hidden] { display: none !important; } /* атрибут hidden у кнопок: display:inline-flex из классов сильнее UA-стилей — иначе «Поделиться» не прячется */
+.ico { width: 1.15em; height: 1.15em; display: inline-block; vertical-align: -0.2em; flex: 0 0 auto; pointer-events: none; }
+button { font-family: var(--font-ui); cursor: pointer; touch-action: manipulation; }
+button:disabled { opacity: 0.42; cursor: not-allowed; }
+
+/* ===== Факелы и canvas-эффекты ===== */
+.torches { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+.torch { position: absolute; width: 46px; height: 72px; }
+.torch svg {
+  width: 100%; height: 100%; display: block; image-rendering: pixelated;
+  transform-origin: 50% 85%;
+  animation: torchFlicker 2.4s ease-in-out infinite;
+  filter: drop-shadow(0 0 7px rgba(255, 150, 50, 0.55));
+}
+.torch::before { /* тёплое свечение через radial-gradient */
+  content: ""; position: absolute; left: 50%; top: 22%; width: 380px; height: 380px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(255, 158, 64, 0.4) 0%, rgba(255, 120, 40, 0.18) 36%, transparent 70%);
+  mix-blend-mode: screen; pointer-events: none;
+  animation: glowFlicker 3.4s ease-in-out infinite;
+}
+.torch.t1 { left: 3vw; top: 17vh; }
+.torch.t2 { right: 3vw; top: 17vh; }
+.torch.t3 { left: 20vw; top: 8vh; transform: scale(0.78); opacity: 0.8; }
+.torch.t4 { right: 20vw; top: 8vh; transform: scale(0.78); opacity: 0.8; }
+.torch.t2 svg { animation-delay: -0.9s; }
+.torch.t3 svg { animation-delay: -1.5s; }
+.torch.t4 svg { animation-delay: -0.4s; }
+#fxCanvas {
+  /* выше модальных окон (60/62): всплывающие числа видны и над лавкой/картой */
+  position: fixed; inset: 0; z-index: 85; pointer-events: none;
+  width: 100vw; height: 100vh; image-rendering: pixelated;
+}
+
+/* ===== Каркас страницы ===== */
+#app {
+  position: relative; z-index: 2;
+  min-height: 100dvh; min-width: 1120px; max-width: 1400px; margin: 0 auto;
+  padding: 8px 16px 10px;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 8px;
+}
+#app.shake-soft { animation: shakeSoft 0.3s ease-out; }
+#app.shake-hard { animation: shakeHard 0.42s ease-out; }
+@keyframes shakeSoft {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-4px, 2px); }
+  40% { transform: translate(4px, -2px); }
+  60% { transform: translate(-2px, 1px); }
+  80% { transform: translate(2px, -1px); }
+}
+@keyframes shakeHard {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-9px, 4px) rotate(-0.4deg); }
+  30% { transform: translate(8px, -5px) rotate(0.4deg); }
+  45% { transform: translate(-6px, 3px); }
+  60% { transform: translate(5px, -2px); }
+  75% { transform: translate(-3px, 1px); }
+}
+@keyframes torchFlicker {
+  0%, 100% { transform: scale(1, 1) skewX(0deg) rotate(0deg); filter: drop-shadow(0 0 7px rgba(255, 150, 50, 0.55)) brightness(1); }
+  25% { transform: scale(1.05, 0.96) skewX(-2deg) rotate(-1deg); filter: drop-shadow(0 0 10px rgba(255, 150, 50, 0.72)) brightness(1.12); }
+  50% { transform: scale(0.96, 1.06) skewX(2deg) rotate(1deg); filter: drop-shadow(0 0 8px rgba(255, 160, 60, 0.6)) brightness(1.04); }
+  75% { transform: scale(1.03, 0.98) skewX(-1deg) rotate(0deg); filter: drop-shadow(0 0 11px rgba(255, 140, 40, 0.68)) brightness(1.1); }
+}
+@keyframes glowFlicker {
+  0%, 100% { opacity: 0.85; transform: translate(-50%, -50%) scale(1); }
+  40% { opacity: 1; transform: translate(-52%, -50%) scale(1.06); }
+  70% { opacity: 0.78; transform: translate(-49%, -49%) scale(0.97); }
+}
+
+/* ===== Шапка (HUD): кованая балка + вывеска + чипы-слоты ===== */
+.hud {
+  position: relative; display: grid; grid-template-columns: 1fr auto 1fr;
+  align-items: center; gap: 10px; padding: 6px 12px;
+}
+.hud::before { /* тёмная кованая балка (panel-dark, slice 7) */
+  content: ""; position: absolute; left: -6px; right: -6px; top: -3px; bottom: -3px; z-index: -1;
+  border: 7px solid transparent;
+  border-image: var(--ui-panel-dark) 7 fill / 7px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45), 0 12px 24px rgba(0, 0, 0, 0.45);
+}
+.hud-side { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.hud-side.right { justify-content: flex-end; }
+.hud-chip { /* чип «Победы/Золото» — коричневая плашка (bar-brown, slice 6) */
+  display: inline-flex; align-items: center; gap: 7px; padding: 1px 9px;
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-brown) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  font-size: 13px; color: #ecd9b0; white-space: nowrap;
+}
+.hud-chip .ico { font-size: 16px; }
+.hud-chip span { font-family: var(--font-title); font-weight: 700; font-size: 17px; letter-spacing: 0.6px; }
+.hud-chip b { color: var(--gold); font-family: var(--font-pixel); font-size: 10px; font-weight: 400; }
+/* Кнопка «Жизни» в шапке: чип кампании открывает меню (кликабельный вариант .hud-chip) */
+button.hud-chip { cursor: pointer; background: transparent; -webkit-appearance: none; appearance: none; }
+button.hud-chip:hover { filter: brightness(1.14); }
+button.hud-chip:active { transform: translateY(1px); }
+button.hud-chip:focus-visible { outline: 2px solid #ffe2a6; outline-offset: 2px; }
+button.hud-chip.low b { color: #ff6b6b; }
+.logo { /* вывеска-табличка с клёпками (plaque-rivets, slice 8) */
+  position: relative; text-align: center; padding: 1px 16px 2px;
+  border: 8px solid transparent;
+  border-image: var(--ui-plaque-rivets) 8 fill / 8px stretch;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.5));
+}
+.logo-text { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.logo-text .l1, .logo-text .l2 {
+  font-family: var(--font-title); font-weight: 800; font-style: normal; text-transform: uppercase;
+  font-size: clamp(22px, 2.4vw, 32px); letter-spacing: 2px; line-height: 0.82;
+  color: #2d1a0a; text-shadow: 0 1px 0 rgba(255, 242, 208, 0.55);
+}
+.logo-text .l2 { font-size: clamp(16px, 1.9vw, 23px); letter-spacing: 7px; margin-top: 3px; }
+.logo::before, .logo::after { display: none; }
+.btn-hud { /* кованая кнопка (bar-dark → bar-gold на наведении) */
+  display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px;
+  font-family: var(--font-title); font-weight: 700; font-size: 19px; letter-spacing: 0.8px; text-transform: uppercase;
+  color: #f4e6c4;
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-dark) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
+  transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+  white-space: nowrap;
+}
+.btn-hud .ico { font-size: 16px; }
+.btn-hud:hover {
+  transform: translateY(-1px);
+  border-image: var(--ui-bar-gold) 6 fill / 6px stretch;
+  color: #ffe9b8;
+}
+.btn-hud:active { transform: translateY(1px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4); }
+.btn-hud.is-off { filter: grayscale(0.75) brightness(0.85); }
+.btn-hud.nudge { animation: nudge 0.32s ease-out; }
+@keyframes nudge {
+  25% { transform: translateX(-4px); }
+  55% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
+}
+
+/* ===== Сцена: [герой + сводка] — [доска + навыки + кнопка хода] — [враг + рюкзак] ===== */
+.stage {
+  display: grid;
+  grid-template-columns: minmax(196px, 264px) auto minmax(196px, 264px);
+  justify-content: center; align-items: start;
+  align-content: center; /* весь центральный экран (герой, поле, враг, инвентарь, кнопки) — по середине окна, а не прижат к шапке */
+  gap: clamp(10px, 1.8vw, 26px); min-height: 0;
+}
+/* Боковые колонки: панели одной ширины, выровнены по краям доски */
+.side-col { display: flex; flex-direction: column; gap: clamp(8px, 1.2vh, 14px); min-width: 0; }
+.side-col.left { justify-self: end; }
+.side-col.right { justify-self: start; }
+.fighter { /* боевой щит: тёмная клёпаная панель (panel-riveted, slice 7) */
+  position: relative; display: flex; flex-direction: column; gap: 7px;
+  width: 100%; padding: 10px 12px 12px;
+  border: 7px solid transparent;
+  border-image: var(--ui-panel-riveted) 7 fill / 7px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.42), 0 12px 26px rgba(0, 0, 0, 0.5);
+}
+.fighter::before { display: none; }
+.fighter.enemy { cursor: pointer; }
+.fighter-art {
+  position: relative; display: flex; align-items: flex-end; justify-content: center;
+  height: clamp(104px, 16.5vh, 166px);
+}
+.aura {
+  position: absolute; bottom: 2px; left: 50%; width: 150px; height: 110px;
+  transform: translateX(-50%); border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(124, 98, 220, 0.35), transparent 70%);
+  filter: blur(2px); pointer-events: none;
+  animation: auraPulse 3.2s ease-in-out infinite;
+}
+.fighter.enemy .aura { background: radial-gradient(closest-side, rgba(255, 110, 70, 0.3), transparent 70%); }
+@keyframes auraPulse {
+  0%, 100% { opacity: 0.75; transform: translateX(-50%) scale(1); }
+  50% { opacity: 1; transform: translateX(-50%) scale(1.08); }
+}
+.sprite-wrap { position: relative; display: flex; align-items: flex-end; justify-content: center; }
+.sprite-wrap.flip { transform: scaleX(-1); }
+.sprite-breathe { transform-origin: 50% 100%; animation: breathe 2.8s ease-in-out infinite; }
+.fighter.enemy .sprite-breathe { animation-delay: 0.6s; }
+#enemyPortrait[data-sprite-kind="emoji"] {
+  display: flex; align-items: flex-end; justify-content: center;
+  min-width: 104px; min-height: 100px;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  font-size: clamp(72px, 12vh, 116px); line-height: 1;
+  filter: drop-shadow(0 5px 3px rgba(0, 0, 0, 0.6));
+  transform-origin: 50% 100%;
+}
+@keyframes breathe {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  50% { transform: scaleY(1.03) translateY(-2px); }
+}
+.fighter-sprite {
+  display: block; width: auto; image-rendering: pixelated;
+  filter: drop-shadow(0 5px 3px rgba(0, 0, 0, 0.6));
+}
+.fighter.hero .fighter-sprite { height: clamp(92px, 16vh, 152px); }
+.fighter.enemy .fighter-sprite { height: clamp(86px, 15vh, 146px); }
+.fighter-name {
+  display: flex; align-items: center; flex-wrap: wrap; row-gap: 2px; gap: 8px;
+  font-family: var(--font-title); font-weight: 700; font-size: 22px;
+  letter-spacing: 1.2px; text-transform: uppercase; color: #f2e3c4; text-shadow: 0 2px 0 #000;
+}
+#enemyTitle { min-width: 0; overflow-wrap: break-word; }
+.fighter.enemy .fighter-name { justify-content: flex-end; }
+.atk-chip { /* фишка атаки — тёмный слот (slot, slice 4) */
+  display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px;
+  border: 4px solid transparent;
+  border-image: var(--ui-slot) 4 fill / 4px stretch;
+  image-rendering: pixelated;
+  color: #ffb3a6; font-family: var(--font-pixel); font-size: 9px; text-shadow: none;
+}
+.atk-chip .ico { font-size: 14px; }
+.hp-bar { /* полоса HP: кованый слот-трек (slot, slice 5) */
+  position: relative; height: 24px;
+  border: 5px solid transparent;
+  border-image: var(--ui-slot) 5 fill / 5px stretch;
+  image-rendering: pixelated;
+}
+.hp-fill { position: relative; z-index: 2; height: 100%; transition: width 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.hp-fill.player { background: linear-gradient(180deg, #7cf7a4, #2fbf6b 45%, #157a43); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28), 0 0 10px rgba(80, 240, 150, 0.45); }
+.hp-fill.enemy { background: linear-gradient(180deg, #ff8c7c, #d63c2e 45%, #7f1a16); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28), 0 0 10px rgba(255, 90, 70, 0.45); }
+/* «Призрак» потерянного здоровья: остаётся на старой ширине и тает с задержкой */
+.hp-ghost {
+  position: absolute; left: 0; top: 0; z-index: 1; height: 100%; width: 0;
+  background: linear-gradient(180deg, #fff0c8, #ffb36b);
+  box-shadow: 0 0 10px rgba(255, 200, 120, 0.75);
+  pointer-events: none;
+}
+.hp-ghost.player { background: linear-gradient(180deg, #fff2f2, #ff8a8a); box-shadow: 0 0 10px rgba(255, 140, 140, 0.75); }
+.hp-bar.hp-loss { animation: hpBarFlash 0.34s ease-out; }
+@keyframes hpBarFlash {
+  0% { filter: brightness(1.7) saturate(1.2); }
+  100% { filter: brightness(1) saturate(1); }
+}
+.hp-bar::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 45%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26), transparent); pointer-events: none;
+}
+.fighter-meta { display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--ink-dim); font-family: var(--font-pixel); }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.block-tag { /* статус-бирки — маленькие тёмные слоты (slot, slice 4) */
+  display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px;
+  border: 4px solid transparent;
+  border-image: var(--ui-slot) 4 fill / 4px stretch;
+  image-rendering: pixelated;
+  font-size: 11px; font-weight: 600;
+  color: #9cc6ff;
+}
+.block-tag em { font-style: normal; opacity: 0.72; font-weight: 400; }
+.block-tag.poison { color: #d3a6ff; }
+.block-tag.frost { color: #8fe9f5; }
+.block-tag.stun { color: #ffe08a; }
+.block-tag.shield { color: #b9d4ff; }
+.enemy-tip {
+  padding: 7px 9px; font-size: 11px; line-height: 1.55; color: #d8ccb4;
+  background: rgba(12, 8, 14, 0.85); border: 1px solid #4a3a56; border-radius: 8px;
+}
+.enemy-tip .ico { font-size: 14px; }
+.fighter.hit-flash { animation: hitFlash 0.45s ease-out; }
+@keyframes hitFlash {
+  0% { box-shadow: 0 0 0 3px rgba(255, 80, 80, 0.9), 0 0 26px rgba(255, 60, 60, 0.8); background: #4a1a1e; }
+  100% { box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.45); }
+}
+
+/* ===== Боевые анимации (src/ui/animations.js): панели — только вспышки (без transform),
+   отскоки/выпады — на .fighter-art, чтобы transform не конфликтовали между собой и с тряской. ===== */
+.fighter-art { will-change: transform; }
+.fighter.enemy.anim-hit { animation: hitFlash 0.42s ease-out 70ms both; }
+.fighter.hero.anim-hit { animation: hitFlash 0.38s ease-out; }
+.fighter.enemy.anim-crit-hit { animation: critFlash 0.52s ease-out 70ms both; }
+.fighter.hero.anim-crit-hit { animation: critFlash 0.52s ease-out; }
+.fighter.anim-block { animation: blockFlash 0.42s ease-out; }
+.fighter.enemy.anim-block { animation: blockFlash 0.42s ease-out 70ms both; }
+.fighter.anim-reflect, .fighter.anim-reflect-hit { animation: reflectFlash 0.46s ease-out; }
+.fighter.anim-heal { animation: healFlash 0.4s ease-out; }
+.fighter.anim-gold { animation: goldFlash 0.4s ease-out; }
+.fighter.anim-miss { animation: missFlash 0.36s ease-out; }
+.fighter.anim-stun { animation: stunFlash 0.5s ease-out; }
+@keyframes critFlash {
+  0% { box-shadow: 0 0 0 4px rgba(255, 224, 102, 1), 0 0 36px rgba(255, 190, 60, 0.95); background: #5a3a12; }
+  40% { box-shadow: 0 0 0 3px rgba(255, 90, 70, 0.95), 0 0 28px rgba(255, 120, 60, 0.85); background: #5a2418; }
+  100% { box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.45); }
+}
+@keyframes blockFlash {
+  0% { box-shadow: 0 0 0 3px rgba(120, 190, 255, 0.95), 0 0 28px rgba(80, 150, 255, 0.85); background: #12243f; }
+  100% { box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.45); }
+}
+@keyframes reflectFlash {
+  0% { box-shadow: 0 0 0 3px rgba(190, 170, 255, 0.95), 0 0 30px rgba(140, 220, 255, 0.85); background: #231a3d; }
+  100% { box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.45); }
+}
+@keyframes healFlash {
+  0% { box-shadow: 0 0 0 3px rgba(120, 255, 180, 0.85), 0 0 26px rgba(70, 230, 140, 0.7); background: #12351f; }
+  100% { box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.45); }
+}
+@keyframes goldFlash {
+  0% { box-shadow: 0 0 0 3px rgba(255, 220, 120, 0.9), 0 0 26px rgba(255, 190, 70, 0.75); background: #3d2f12; }
+  100% { box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.45); }
+}
+@keyframes missFlash {
+  0% { box-shadow: 0 0 0 2px rgba(230, 225, 210, 0.75), 0 0 18px rgba(200, 195, 180, 0.45); }
+  100% { box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.45); }
+}
+@keyframes stunFlash {
+  0% { box-shadow: 0 0 0 3px rgba(190, 240, 255, 0.9), 0 0 24px rgba(120, 220, 255, 0.65); background: #16303a; }
+  100% { box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.45); }
+}
+/* Выпады и отскоки — на внутреннем .fighter-art (свой transform, не пересекается с панелью) */
+.fighter.hero .fighter-art.anim-lunge-hero { animation: heroLunge 0.24s cubic-bezier(0.2, 0.7, 0.3, 1); }
+@keyframes heroLunge {
+  0%, 100% { transform: translateX(0) scale(1); }
+  45% { transform: translateX(16px) scale(1.04); }
+}
+.fighter.enemy .fighter-art.anim-lunge-enemy { animation: enemyLunge 0.36s cubic-bezier(0.2, 0.7, 0.3, 1); }
+@keyframes enemyLunge {
+  0% { transform: translateX(0) scale(1); }
+  16% { transform: translateX(5px) scale(1); }
+  55% { transform: translateX(-22px) scale(1.05); }
+  80% { transform: translateX(-20px) scale(1.04); }
+  100% { transform: translateX(0) scale(1); }
+}
+.fighter.enemy .fighter-art.anim-knockback { animation: enemyKnock 0.34s cubic-bezier(0.25, 0.7, 0.3, 1) 70ms both; }
+@keyframes enemyKnock {
+  0% { transform: translateX(0) scale(1); }
+  18% { transform: translateX(14px) scale(0.97); }
+  28% { transform: translateX(14px) scale(0.97); } /* короткий hit-stop на пике */
+  58% { transform: translateX(-4px) scale(1); }
+  100% { transform: translateX(0) scale(1); }
+}
+.fighter.enemy .fighter-art.anim-knockback-crit { animation: enemyKnockCrit 0.46s cubic-bezier(0.2, 0.7, 0.3, 1) 70ms both; }
+@keyframes enemyKnockCrit {
+  0% { transform: translateX(0) scale(1) rotate(0deg); }
+  14% { transform: translateX(24px) scale(0.93) rotate(-2deg); }
+  26% { transform: translateX(24px) scale(0.93) rotate(-2deg); } /* заметный hit-stop крита */
+  54% { transform: translateX(-8px) scale(1.03) rotate(1deg); }
+  100% { transform: translateX(0) scale(1) rotate(0deg); }
+}
+.fighter.hero .fighter-art.anim-knockback-left { animation: heroKnock 0.32s cubic-bezier(0.25, 0.7, 0.3, 1); }
+@keyframes heroKnock {
+  0% { transform: translateX(0) scale(1); }
+  20% { transform: translateX(-12px) scale(0.97); }
+  30% { transform: translateX(-12px) scale(0.97); }
+  62% { transform: translateX(4px) scale(1); }
+  100% { transform: translateX(0) scale(1); }
+}
+.fighter.enemy .fighter-art.anim-dodge { animation: enemyDodge 0.32s ease-out; }
+@keyframes enemyDodge {
+  0%, 100% { transform: translateY(0) scale(1); opacity: 1; }
+  35% { transform: translateY(-8px) scale(0.92); opacity: 0.35; }
+  65% { transform: translateY(2px) scale(1.02); opacity: 0.75; }
+}
+.fighter.enemy .fighter-art.anim-stunned { animation: enemyStunned 0.52s ease-in-out; }
+@keyframes enemyStunned {
+  0%, 100% { transform: rotate(0deg) translateX(0); }
+  22% { transform: rotate(-5deg) translateX(-3px); }
+  48% { transform: rotate(5deg) translateX(3px); }
+  74% { transform: rotate(-2deg) translateX(-1px); }
+}
+.fighter.hero .fighter-art.anim-guard { animation: heroGuard 0.3s ease-out; }
+@keyframes heroGuard {
+  0%, 100% { transform: scale(1, 1); }
+  35% { transform: scale(0.96, 1.02); }
+}
+/* prefers-reduced-motion: убираем перемещения/тряску, цветовые вспышки оставляем */
+@media (prefers-reduced-motion: reduce) {
+  .fighter-art[class*="anim-"] { animation: none !important; }
+  .tile.tile-sliding { transition: none !important; }
+  .hp-fill, .hp-ghost { transition: none !important; }
+  .hp-bar.hp-loss { animation: none !important; }
+  #app.shake-soft, #app.shake-hard, .board.shake { animation: none !important; }
+}
+
+/* ===== Каменная доска 4×4 ===== */
+.board-wrap { position: relative; justify-self: center; display: flex; flex-direction: column; gap: 5px; width: max-content; }
+/* Ширину рамы задаёт сетка 4×4, а не строка счётчиков: width: 0 + min-width: 100% не даёт
+   плашкам «Акт · Бой · Ход» растягивать раму (на мелкой плите пропадало чёрное поле справа),
+   а flex-wrap аккуратно переносит их, если места всё же не хватило. */
+.board-meta {
+  display: flex; justify-content: center; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  width: 0; min-width: 100%; padding: 0 2px; font-size: 15px; color: #e6d6b2;
+}
+.board-meta b { font-family: var(--font-pixel); color: #ffe6a8; font-size: 13px; font-weight: 400; letter-spacing: 0.2px; }
+.meta-item { /* тёмная плашка-слот: счётчики читаются на фоне стены */
+  display: inline-flex; align-items: center; gap: 7px; padding: 0 10px 1px;
+  border: 4px solid transparent;
+  border-image: var(--ui-slot) 4 fill / 4px stretch;
+  image-rendering: pixelated;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+.meta-item .ico { font-size: 17px; }
+.board-frame { /* рама доски — коричневая панель с клёпками (panel-brown, slice 14) */
+  position: relative; padding: 9px 11px;
+  border: 14px solid transparent;
+  border-image: var(--ui-panel-brown) 14 fill / 14px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.5), 0 16px 36px rgba(0, 0, 0, 0.6);
+}
+.board-frame::before { display: none; }
+.board-frame::after { display: none; }
+.board {
+  position: relative; z-index: 1; width: max-content; margin-inline: auto;
+  display: grid; grid-template-columns: repeat(4, var(--tile)); grid-auto-rows: var(--tile);
+  gap: var(--gap); padding: 8px; border-radius: 3px;
+  background: linear-gradient(180deg, #0c0a0f, #14111a 55%, #0b0910);
+  box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.95), inset 0 2px 0 rgba(255, 255, 255, 0.04);
+}
+.rune-row, .rune-col { display: flex; align-items: center; justify-content: space-around; gap: 12px; pointer-events: none; }
+/* Руны лежат ровно на деревянной полосе рамы — между стальным кантом (внешние ~7px)
+   и доской (padding 9/11px). Центр полосы ≈ +1px от края padding-box. */
+.rune-row { position: absolute; left: 30px; right: 30px; height: 10px; z-index: 3; }
+.rune-row.top { top: -4px; }
+.rune-row.bottom { bottom: -4px; }
+.rune-col { position: absolute; top: 30px; bottom: 30px; width: 10px; flex-direction: column; z-index: 3; }
+.rune-col.left { left: -4px; }
+.rune-col.right { right: -4px; }
+.rune { width: 10px; height: 10px; flex: 0 0 auto; color: #ffd98a; opacity: 0.95; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.65)); }
+.rune:nth-child(3n) { color: #e9b45f; }
+.rune:nth-child(4n+1) { color: #f0cf9a; }
+.board.shake { animation: shakeBoard 0.35s; }
+@keyframes shakeBoard {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+/* окна саги и лавки теперь модальные (position: fixed), поэтому старый z-index внутри рамы не нужен */
+
+/* ===== Плитки: единый стиль табличек ===== */
+.tile {
+  position: relative; width: var(--tile); height: var(--tile); border-radius: 9px;
+  border: 2px solid rgba(0, 0, 0, 0.7); background: #15101a;
+  cursor: pointer; user-select: none; -webkit-user-select: none;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, opacity 0.3s ease, filter 0.3s ease;
+}
+.tile-art { /* спрайт из тайлсета tile.png / tile2.png */
+  position: absolute; inset: 0; display: block; border-radius: 7px;
+  background-repeat: no-repeat;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  pointer-events: none;
+}
+.tile:hover { transform: translateY(-2px); box-shadow: 0 6px 12px rgba(0, 0, 0, 0.5); }
+.tile.top-row {
+  border-color: rgba(214, 164, 84, 0.8);
+  box-shadow: 0 0 0 1px rgba(255, 214, 130, 0.22), 0 0 14px rgba(255, 164, 60, 0.28), inset 0 0 12px rgba(255, 164, 60, 0.16);
+}
+.tile.top-row::before { /* метка «играет в верхнем ряду» */
+  content: ""; position: absolute; top: 3px; right: 3px; left: auto; width: 9px; height: 9px; z-index: 2;
+  background: linear-gradient(180deg, #ffe6a0, #d99a2e);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  filter: drop-shadow(0 0 3px rgba(255, 180, 70, 0.9)); pointer-events: none;
+}
+.tile.movable {
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 1px rgba(95, 255, 180, 0.45), 0 0 12px rgba(70, 255, 170, 0.42), inset 0 0 10px rgba(70, 255, 170, 0.16);
+  animation: emeraldPulse 2.8s ease-in-out infinite; /* мягкая «дышащая» подсветка без резкой тряски */
+}
+@keyframes emeraldPulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(95, 255, 180, 0.4), 0 0 10px rgba(70, 255, 170, 0.34), inset 0 0 8px rgba(70, 255, 170, 0.12); }
+  50% { box-shadow: 0 0 0 1px rgba(120, 255, 195, 0.6), 0 0 15px rgba(70, 255, 170, 0.52), inset 0 0 10px rgba(70, 255, 170, 0.2); }
+}
+.tile.movable:hover { transform: translateY(-2px) scale(1.03); }
+.tile.active-glow { /* срабатывающая плитка в расчёте хода */
+  border-color: #9dffd2 !important;
+  box-shadow: 0 0 0 2px rgba(150, 255, 210, 0.9), 0 0 24px rgba(90, 255, 190, 0.9), 0 0 46px rgba(40, 220, 150, 0.5), inset 0 0 16px rgba(120, 255, 200, 0.35) !important;
+  z-index: 3;
+}
+/* Вспышка сдвинутой плитки — только свечение (без transform, чтобы не спорить со скольжением) */
+.tile.flash { animation: tileFlash 0.24s ease-out; }
+@keyframes tileFlash {
+  0% { box-shadow: 0 0 0 2px rgba(255, 240, 190, 0.9), 0 0 18px rgba(255, 210, 120, 0.85); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 240, 190, 0), 0 0 0 rgba(255, 210, 120, 0); }
+}
+/* Скольжение плитки: inline transition/transform из animations.js; поле на время полёта не кликается */
+.tile.tile-sliding { pointer-events: none; will-change: transform; }
+.board.is-animating { pointer-events: none; }
+.tile.faded { opacity: 0.22; filter: grayscale(0.55) brightness(0.65); }
+.tile.contrib {
+  opacity: 1; border-color: #ffd166 !important;
+  box-shadow: 0 0 0 1px rgba(255, 209, 102, 0.7), 0 0 18px rgba(255, 200, 80, 0.75), inset 0 0 12px rgba(255, 200, 80, 0.25) !important;
+  z-index: 2;
+}
+.tile.curse-contrib {
+  opacity: 1; border-color: #b06aff !important;
+  box-shadow: 0 0 0 1px rgba(176, 106, 255, 0.7), 0 0 18px rgba(176, 106, 255, 0.75) !important;
+  z-index: 2;
+}
+.tile.tile-curse { border-color: #6d3f95; }
+.tile.swap-sel {
+  border-color: #ffd166 !important;
+  box-shadow: 0 0 0 2px rgba(255, 209, 102, 0.9), 0 0 18px rgba(255, 209, 102, 0.9) !important;
+  transform: scale(1.06); z-index: 3;
+}
+.tile.swap-target { border-style: dashed; border-color: #d9c07a; }
+/* Допустимая цель навыка (Обмен/Прицел): подсветка плиток, по которым можно кликнуть */
+.tile.skill-target {
+  border-color: #ffd166;
+  box-shadow: 0 0 0 1px rgba(255, 209, 102, 0.6), inset 0 0 10px rgba(255, 200, 80, 0.22);
+}
+.tile.skill-target:hover { transform: translateY(-2px); }
+.tile.empty { background: #090710; border-color: rgba(0, 0, 0, 0.75); cursor: default; box-shadow: inset 0 0 14px #000; }
+.tile.empty:hover { transform: none; box-shadow: inset 0 0 14px #000; }
+.tile.empty .tile-art { opacity: 0.55; filter: brightness(0.72) saturate(0.7); }
+
+/* 2–4 ряды чуть темнее, чтобы верхний (игровой) ряд читался ярче */
+.tile:not(.top-row):not(.empty) .tile-art { filter: brightness(0.8) saturate(0.88); transition: filter 0.2s ease; }
+.tile:not(.top-row):not(.empty):hover .tile-art { filter: brightness(0.95) saturate(0.95); }
+.tile.contrib .tile-art, .tile.curse-contrib .tile-art, .tile.active-glow .tile-art,
+.tile.swap-sel .tile-art, .tile.movable .tile-art { filter: brightness(1.02) saturate(1.05); }
+.tile.faded .tile-art { filter: brightness(0.55) saturate(0.6); }
+
+/* Временное оформление новых плиток без пиксель-арта (эмодзи-заглушка в каменной рамке) */
+.tile-face-fallback {
+  background: radial-gradient(120% 90% at 50% 22%, #3d3145, #221a2a 60%, #15101c 100%);
+  box-shadow: inset 0 0 0 2px #5a4a5e, inset 0 0 0 4px #241c2b, inset 0 0 14px rgba(0, 0, 0, 0.8);
+  border-radius: 7px;
+}
+.tile-emoji {
+  position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+  padding-bottom: calc(var(--tile) * 0.12);
+  font-size: calc(var(--tile) * 0.4); line-height: 1;
+  pointer-events: none; filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.65));
+}
+/* Пиксель-иконка плитки для тех, у кого нет ни спрайта, ни надёжного эмодзи (🪤 и 🪃
+   отсутствуют в старых шрифтах и рисовались «квадратиком»): та же позиция, что у .tile-emoji */
+.tile-px {
+  position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+  padding-bottom: calc(var(--tile) * 0.12);
+  pointer-events: none;
+}
+.tile-px svg {
+  width: 54%; height: 54%; display: block; image-rendering: pixelated;
+  filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.65));
+}
+.mini-face .tile-px, .draft-face .tile-px { padding-bottom: 0; }
+.mini-face .tile-px svg { width: 72%; height: 72%; }
+.draft-face .tile-px svg { width: 66%; height: 66%; }
+.tile-label {
+  position: absolute; top: 5px; left: 0; right: 0; z-index: 2; text-align: center;
+  font-family: var(--font-pixel); font-size: clamp(7px, calc(var(--tile) * 0.095), 10px);
+  color: #ffe2a6; text-transform: uppercase; letter-spacing: 0.5px;
+  text-shadow: 0 1px 0 #000, 0 0 4px #000; pointer-events: none;
+}
+
+/* Бейдж силы в углу плитки: пиксельные цифры на арте, с тёмной обводкой */
+.tile .power {
+  position: absolute; right: 6px; bottom: 5px; z-index: 2;
+  display: flex; align-items: center; justify-content: center;
+  min-width: 0; height: auto; padding: 0; border: 0; background: none;
+  font-family: var(--font-pixel); font-weight: 400;
+  font-size: calc(var(--tile) * 0.15); line-height: 1;
+  text-shadow: 0 1px 0 #000, 0 -1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 0 6px rgba(0, 0, 0, 0.85);
+}
+.tile .power.p-attack { color: #ffb0a0; border-color: #7a3a34; }
+.tile .power.p-poison { color: #d4ff7a; border-color: #55702a; }
+.tile .power.p-heal { color: #8affc0; border-color: #2f6e4c; }
+.tile .power.p-block { color: #9fc8ff; border-color: #39567f; }
+.tile .power.p-debuff { color: #8be9f5; border-color: #2e6a78; }
+.tile .power.p-vampire { color: #ff9dbb; border-color: #7a324f; }
+.tile .power.p-reflect { color: #d0d0ff; border-color: #55558a; }
+.tile .power.p-gold { color: #ffd166; border-color: #7a5c1e; }
+.tile .power.p-cleanse { color: #8affc0; border-color: #2f6e4c; }
+.tile .power.p-stun { color: #ffe08a; border-color: #7a6a2a; }
+.tile .power.p-trap { color: #c9b3ff; border-color: #4d3f7a; }
+.tile .power.p-thorns { color: #ffb0d0; border-color: #7a3452; }
+.tile .power.p-trade { color: #ffe08a; border-color: #7a6520; }
+.tile.top-row .power { filter: drop-shadow(0 0 6px rgba(255, 190, 90, 0.6)); }
+.tile .boost-note {
+  position: absolute; left: 3px; bottom: 3px; z-index: 2; padding: 3px 5px;
+  border-radius: 6px; border: 1px solid #6a5220;
+  background: rgba(18, 12, 20, 0.88); color: #ffd166;
+  font-family: var(--font-pixel); font-weight: 400; font-size: calc(var(--tile) * 0.115);
+  line-height: 1; text-shadow: 0 1px 0 #000;
+}
+.tile .boost-note.received { color: #8affc0; border-color: #2f6e4c; }
+.tile .boost-note.cursed { top: 3px; bottom: auto; color: #c79bff; border-color: #5b3e8a; }
+/* резервный вариант всплывающих чисел (если canvas недоступен) */
+.floater {
+  position: absolute; top: 30%; font-size: 18px; font-weight: 700; z-index: 30;
+  pointer-events: none; text-shadow: 0 1px 3px #000, 0 0 6px #000;
+  animation: floatUp 1.1s ease-out forwards;
+}
+.fl-dmg { color: #ff8a8a; } .fl-heal { color: #6bffb0; } .fl-crit { color: #ffb020; font-size: 22px; }
+.fl-miss { color: #bbb; font-size: 14px; } .fl-poison { color: #c9ff4f; } .fl-gold { color: #ffd700; }
+.fl-block { color: #7db8ff; } .fl-ice { color: #66e0e0; } .fl-stun { color: #ffe08a; }
+@keyframes floatUp {
+  0% { transform: translateY(0) scale(0.7); opacity: 0; }
+  15% { transform: translateY(-6px) scale(1.2); opacity: 1; }
+  100% { transform: translateY(-36px) scale(1); opacity: 0; }
+}
+
+/* ===== Баннер расчёта хода ===== */
+#calcBanner {
+  position: absolute; top: -50px; left: 50%; transform: translateX(-50%);
+  z-index: 20; pointer-events: none; min-width: 240px; max-width: min(96%, 430px);
+  padding: 6px 12px 7px; text-align: center;
+  border: 7px solid transparent;
+  border-image: var(--ui-panel-riveted) 7 fill / 7px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.45), 0 0 24px rgba(255, 170, 70, 0.16);
+}
+#calcBanner .calc-name {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-family: var(--font-title); font-size: 20px; font-weight: 700; letter-spacing: 0.6px; color: #ffe2a6;
+}
+#calcBanner .calc-name .ico { font-size: 16px; }
+#calcBanner .calc-expr { font-family: var(--font-ui); font-size: 16px; font-weight: 800; color: #fff; margin-top: 2px; }
+#calcBanner .calc-expr .ico { font-size: 15px; }
+#calcBanner .calc-expr .p-attack { color: #ff9a8a; }
+#calcBanner .calc-expr .p-poison { color: #d4ff7a; }
+#calcBanner .calc-expr .p-heal { color: #8affc0; }
+#calcBanner .calc-expr .p-block { color: #9fc8ff; }
+#calcBanner .calc-expr .p-trap { color: #c9b3ff; }
+#calcBanner .calc-expr .p-thorns { color: #ffb0d0; }
+#calcBanner .calc-expr .p-trade { color: #ffe08a; }
+#calcBanner .calc-expr .p-debuff { color: #8be9f5; }
+#calcBanner .calc-expr .p-vampire { color: #ff9dbb; }
+#calcBanner .calc-expr .p-reflect { color: #d0d0ff; }
+#calcBanner .calc-expr .p-curse { color: #b06aff; }
+#calcBanner .calc-totals { font-family: var(--font-ui); font-weight: 600; font-size: 11px; color: #9db8e8; margin-top: 4px; }
+
+/* ===== Лавка (оверлей поверх доски) ===== */
+#shopOverlay { /* лавка — модальное окно по центру экрана (panel-dark, slice 7) */
+  position: fixed; z-index: 60; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(620px, 94vw); min-height: min(470px, 86vh); max-height: 92vh;
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
+  overflow-y: auto;
+  border: 7px solid transparent;
+  border-image: var(--ui-panel-dark) 7 fill / 7px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 0 0 100vmax rgba(4, 3, 6, 0.62), 0 18px 50px rgba(0, 0, 0, 0.75);
+}
+#shopOverlay h3 { /* пергаментная плашка-заголовок (plaque-tan, slice 8) */
+  display: flex; align-items: center; gap: 8px; margin: 0;
+  padding: 1px 12px;
+  border: 8px solid transparent;
+  border-image: var(--ui-plaque-tan) 8 fill / 8px stretch;
+  image-rendering: pixelated;
+  font-family: var(--font-title); font-weight: 800; font-size: 21px; letter-spacing: 1px;
+  color: #2d1a0a; text-shadow: 0 1px 0 rgba(255, 242, 208, 0.55);
+}
+#shopOverlay h3 .ico { font-size: 20px; }
+.shop-gold-row { /* пергаментная лента с золотом (bar-tan, slice 5) */
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 10px;
+  border: 5px solid transparent;
+  border-image: var(--ui-bar-tan) 5 fill / 5px stretch;
+  image-rendering: pixelated;
+  font-family: var(--font-title); font-weight: 700; font-size: 17px; letter-spacing: 0.6px; color: #33200e;
+}
+.shop-gold-row b { font-family: var(--font-pixel); font-weight: 400; font-size: 11px; color: #4a2408; }
+.shop-record { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 0 3px; font-size: 11px; color: #9a8c78; }
+.shop-record b { font-family: var(--font-pixel); font-weight: 400; font-size: 10px; color: #ffd166; }
+.shop-record .depth-note { color: #ffb36b; }
+.shop-record .depth-note b { color: #ffb36b; }
+.shop-gold-row span { display: inline-flex; align-items: center; gap: 6px; }
+#shopOffers { display: flex; flex-direction: column; gap: 7px; flex: 1 1 auto; }
+button.offer { /* товар — стальная клавиша (bar-dark, slice 6) */
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  width: 100%; padding: 3px 9px; text-align: left;
+  font-family: var(--font-ui); font-size: 12px; font-weight: 500; line-height: 1.35;
+  color: var(--ink-dim);
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-dark) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+button.offer:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-image: var(--ui-bar-gold) 6 fill / 6px stretch;
+  filter: brightness(1.08);
+}
+.offer-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.offer b { display: inline-flex; align-items: center; gap: 8px; color: #fff1d6; font-family: var(--font-title); font-size: 18px; font-weight: 700; letter-spacing: 0.5px; }
+.offer .lv {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 6px; border-radius: 999px; font-size: 10px; font-family: var(--font-ui); font-weight: 600;
+  color: #9db8e8; background: rgba(90, 120, 200, 0.16); border: 1px solid rgba(120, 160, 255, 0.25);
+}
+.offer .cost {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--font-pixel); font-weight: 400; font-size: 11px; color: #ffd166;
+}
+.offer.rare { /* редкий товар — дерево с золотыми углами (bar-gold-brown, slice 6) */
+  border-image: var(--ui-bar-gold-brown) 6 fill / 6px stretch;
+  box-shadow: 0 0 14px rgba(255, 200, 80, 0.22);
+}
+.offer.rare b { color: #ffd166; }
+.offer-group { /* бейдж группы товара: улучшение / расходник / реликвия / навык */
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 6px; border-radius: 999px; font-size: 10px; font-family: var(--font-ui); font-weight: 600;
+  color: #c9b88f; background: rgba(120, 100, 60, 0.18); border: 1px solid rgba(200, 170, 110, 0.28);
+}
+.offer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.offer-dur { font-size: 10px; font-family: var(--font-ui); color: #9a8c78; }
+.inv-empty { padding: 8px 4px 2px; font-size: 11px; line-height: 1.45; color: #7d7264; }
+.inv-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; }
+.inv-slot.inv-slot-empty {
+  border: 2px dashed rgba(150, 130, 90, 0.38); border-radius: 6px; border-image: none;
+  background: rgba(10, 8, 14, 0.3);
+  width: auto; height: 42px; cursor: default;
+}
+.inv-slot.inv-slot-empty:hover, .inv-slot.inv-slot-empty:focus { filter: none; }
+
+/* ===== Экран итогов забега ===== */
+.result-overlay {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; overflow-y: auto; padding: 20px;
+  background:
+    radial-gradient(70% 60% at 50% 38%, rgba(120, 62, 34, 0.26), transparent 72%),
+    rgba(6, 5, 5, 0.87);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.result-card { /* итоговая панель — коричневая с клёпками (panel-brown, slice 14) */
+  position: relative; margin: auto; width: min(520px, 100%);
+  display: flex; flex-direction: column; gap: 16px;
+  padding: 18px 22px 20px; text-align: center;
+  border: 14px solid transparent;
+  border-image: var(--ui-panel-brown) 14 fill / 14px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.55), 0 24px 60px rgba(0, 0, 0, 0.75);
+}
+.result-card::before { display: none; }
+.result-kicker {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  font-family: var(--font-pixel); font-size: 10px; letter-spacing: 1px;
+  text-transform: uppercase; color: #ffc2ac; text-shadow: 0 1px 0 #000;
+}
+.result-kicker .ico { font-size: 15px; }
+.result-card h2 {
+  margin: -4px 0 0;
+  font-family: var(--font-title); font-weight: 800; font-size: clamp(32px, 6vw, 42px); letter-spacing: 1.5px;
+  color: #ffe2a6; text-shadow: 0 2px 0 #000, 0 0 18px rgba(255, 180, 70, 0.25);
+}
+.result-reason { margin: -8px 0 0; font-size: 13px; line-height: 1.5; color: #ecd9b6; }
+.result-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: left; }
+.result-stat { /* строка статистики — тёмный слот (slot, slice 5) */
+  display: flex; flex-direction: column; gap: 5px; min-height: 64px; padding: 7px 10px;
+  border: 5px solid transparent;
+  border-image: var(--ui-slot) 5 fill / 5px stretch;
+  image-rendering: pixelated;
+}
+.result-stat span { font-size: 10px; line-height: 1.25; text-transform: uppercase; letter-spacing: 0.35px; color: #b9ad95; }
+.result-stat b { margin-top: auto; font-family: var(--font-pixel); font-size: 16px; font-weight: 400; color: #ffd166; text-shadow: 0 1px 0 #000; }
+#resultDamageDealt { color: #ff9a8a; }
+#resultDamageTaken { color: #9fc8ff; }
+#resultItems { color: #8affc0; }
+.result-lives { margin: -6px 0 0; font-size: 12px; line-height: 1.45; color: #ffd166; }
+.result-record { padding-top: 2px; font-size: 11px; color: #c9b592; }
+.result-restart { /* главная кнопка итогов — дерево с золотыми углами (bar-gold-brown, slice 6) */
+  align-self: center; min-width: 200px; padding: 5px 18px;
+  font-family: var(--font-title); font-weight: 800; font-size: 23px; letter-spacing: 0.8px;
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-gold-brown) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  color: #ffe9b8;
+}
+.result-restart:focus-visible { outline: 2px solid #ffe2a6; outline-offset: 3px; }
+
+/* ===== Нижняя панель: журнал боя ===== */
+.foot {
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  align-items: start; gap: 6px;
+}
+.summary { /* сводка хода — под героем в левой колонке (panel-riveted, slice 7) */
+  width: 100%;
+  position: relative; display: flex; flex-direction: column; gap: 3px;
+  padding: 6px 10px 7px;
+  border: 7px solid transparent;
+  border-image: var(--ui-panel-riveted) 7 fill / 7px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.38);
+}
+.summary-title {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-family: var(--font-title); font-weight: 700; font-size: 17px; letter-spacing: 0.6px; color: #e2cfa6;
+}
+.summary-title .ico { font-size: 15px; }
+.summary-hint { font-family: var(--font-ui); font-size: 10px; color: #7d7264; letter-spacing: 0; }
+.stat-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: #d8ccb4; }
+.stat-row b { font-family: var(--font-pixel); font-size: 13px; font-weight: 400; letter-spacing: 0.2px; }
+.stat-row em { font-style: normal; font-size: 10px; color: #7d7264; margin-left: 4px; }
+#rowDmg b { color: #ff9a8a; }
+#rowHeal b { color: #8affc0; }
+#rowBlock b { color: #9fc8ff; }
+#rowIncoming b { color: #ffb36b; }
+.tip-src {
+  display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.35); cursor: help;
+}
+.tip-src em { display: block; width: 100%; margin-left: 22px; line-height: 1.2; }
+.tip-src .ico { font-size: 15px; }
+.tip-row { touch-action: manipulation; }
+.tip-row:hover { filter: brightness(1.18); }
+
+/* Тултип разбора расчёта — пергамент */
+#previewTip {
+  position: fixed; z-index: 70; max-width: 290px; padding: 10px 13px;
+  font-family: var(--font-ui); font-size: 12px; line-height: 1.55; color: #3a2a1c;
+  background-image: var(--tex-paper), linear-gradient(180deg, #efe0bd, #d9c49a);
+  background-size: 160px 160px, auto;
+  border: 2px solid #8a6a3a; border-radius: 10px;
+  box-shadow: 0 8px 0 rgba(40, 26, 12, 0.55), 0 12px 28px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+#previewTip .t-sec {
+  display: flex; align-items: center; gap: 6px; margin-top: 6px;
+  font-family: var(--font-title); font-weight: 700; font-size: 12px; letter-spacing: 1px; color: #7a2f1c;
+}
+#previewTip .t-sec:first-child { margin-top: 0; }
+#previewTip > div:not(.t-sec) { display: flex; align-items: center; gap: 6px; }
+#previewTip .ico { font-size: 15px; }
+
+/* Тултипы плитки и предметов рюкзака — тот же пергамент (fixed, не обрезаются контейнерами) */
+#tileTip, #invTip {
+  position: fixed; z-index: 72; max-width: 265px; padding: 9px 12px;
+  font-family: var(--font-ui); font-size: 12px; line-height: 1.5; color: #3a2a1c;
+  background-image: var(--tex-paper), linear-gradient(180deg, #efe0bd, #d9c49a);
+  background-size: 160px 160px, auto;
+  border: 2px solid #8a6a3a; border-radius: 10px;
+  box-shadow: 0 6px 0 rgba(40, 26, 12, 0.5), 0 10px 22px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+#tileTip .tt-name, #invTip .tt-name {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 3px;
+  font-family: var(--font-title); font-weight: 700; font-size: 13px; line-height: 1.2; color: #7a2f1c;
+}
+#tileTip .tt-name .ico, #invTip .tt-name .ico { font-size: 15px; }
+#tileTip .tt-desc .ico { font-size: 14px; }
+#tileTip .tt-mod { color: #14603c; }
+#invTip .tt-desc { color: #3c4a2a; }
+#invTip .tt-desc .ico { font-size: 14px; }
+#invTip .tt-meta { margin-top: 4px; font-size: 11px; color: #6b5a3a; }
+
+/* Кнопки действий — ПОД скиллбаром, по центру колонки доски.
+   «Завершить ход» — одна ровно по центру (кнопка «Поделиться» пока скрыта атрибутом hidden). */
+.actions {
+  display: flex; align-items: center; justify-content: center;
+  gap: 8px; flex-wrap: wrap; margin-top: 2px;
+}
+/* ===== Панель навыков: одна иконка на слот, подсказка при наведении =====
+   Скиллбар увеличен вдвое против первой версии: слот 92px вместо 46px. */
+.skill-strip {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  margin: 2px auto 0;
+}
+.skill-bar { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: nowrap; }
+.skill-slot { width: 92px; height: 92px; }
+.skill-slot.skill-empty {
+  display: flex; align-items: center; justify-content: center;
+  border: 2px dashed rgba(150, 130, 90, 0.4); border-radius: 6px;
+  background: rgba(10, 8, 14, 0.35);
+}
+.skill-slot.skill-empty .skill-plus {
+  font-size: 36px; line-height: 1; color: rgba(160, 140, 100, 0.6);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7); pointer-events: none;
+}
+.skill-btn {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 92px; height: 92px; border-radius: 6px;
+  font-size: 44px; line-height: 1;
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-dark) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.38);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.skill-btn .skill-icon { pointer-events: none; }
+/* Остаток зарядов — цифра в углу (только у много-зарядных навыков) */
+.skill-btn .skill-charges {
+  position: absolute; right: 2px; bottom: 1px;
+  font-family: var(--font-pixel); font-size: 18px; color: #ffe08a;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85); pointer-events: none;
+}
+/* Перезарядка/лимит хода — затемнение + крупная цифра по центру */
+.skill-btn.skill-cooldown::after {
+  content: ""; position: absolute; inset: 0; border-radius: 4px;
+  background: rgba(8, 10, 20, 0.62);
+}
+.skill-btn .skill-cd {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-pixel); font-size: 24px; color: #9fc8ff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.9); pointer-events: none;
+}
+.skill-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-image: var(--ui-bar-gold) 6 fill / 6px stretch;
+  filter: brightness(1.1);
+}
+.skill-btn.skill-ready { border-image: var(--ui-bar-brown) 6 fill / 6px stretch; }
+.skill-btn.skill-targeting {
+  border-image: var(--ui-bar-gold-brown) 6 fill / 6px stretch;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.38), 0 0 16px rgba(255, 200, 80, 0.75);
+}
+.skill-btn.skill-disabled, .skill-btn:disabled { filter: grayscale(0.7) brightness(0.72); cursor: default; }
+/* Подсказка режима выбора цели: лента над панелью навыков */
+.skill-target-hint {
+  max-width: 100%; text-align: center;
+  font-family: var(--font-ui); font-size: 12px; line-height: 1.35; color: #e8d5a8;
+  background: rgba(10, 8, 14, 0.6);
+  border: 1px solid rgba(214, 164, 84, 0.55); border-radius: 7px;
+  padding: 3px 12px; pointer-events: none;
+}
+/* Тултип навыка — тот же пергамент, что и у плиток */
+#skillTip {
+  position: fixed; z-index: 72; max-width: 265px; padding: 9px 12px;
+  font-family: var(--font-ui); font-size: 12px; line-height: 1.5; color: #3a2a1c;
+  background-image: var(--tex-paper), linear-gradient(180deg, #efe0bd, #d9c49a);
+  background-size: 160px 160px, auto;
+  border: 2px solid #8a6a3a; border-radius: 10px;
+  box-shadow: 0 6px 0 rgba(40, 26, 12, 0.5), 0 10px 22px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+#skillTip .tt-name {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 3px;
+  font-family: var(--font-title); font-weight: 700; font-size: 14px; line-height: 1.2; color: #7a2f1c;
+}
+#skillTip .tt-desc { color: #3c2a1a; }
+#skillTip .tt-meta { margin-top: 5px; padding-top: 4px; border-top: 1px dashed rgba(90, 60, 30, 0.4); font-size: 11px; color: #6b5a3a; }
+.btn-stone { /* кованые клавиши (bar-dark → bar-gold на наведении) */
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 3px 13px;
+  font-family: var(--font-title); font-weight: 700; font-size: 20px; letter-spacing: 0.6px;
+  color: #eadfc6;
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-dark) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.38);
+  transition: transform 0.12s ease, filter 0.12s ease;
+  white-space: nowrap;
+}
+.btn-stone:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-image: var(--ui-bar-gold) 6 fill / 6px stretch;
+  color: #ffe9b8;
+}
+.btn-stone:active:not(:disabled) {
+  transform: translateY(1px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.38);
+}
+#endTurn { /* главная кнопка хода — багровая сталь с золотыми углами (bar-gold-hot, slice 6) */
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 18px;
+  font-family: var(--font-title); font-weight: 800; font-size: 26px; letter-spacing: 1px; text-transform: uppercase;
+  color: #ffe9bb;
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-hot) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+  white-space: nowrap;
+}
+#endTurn .ico { font-size: 19px; }
+#endTurn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.14); }
+#endTurn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45); }
+#endTurn.pulse { animation: pulse 1.1s infinite; }
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45), 0 0 0 0 rgba(255, 209, 102, 0.65); }
+  50% { box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45), 0 0 0 12px rgba(255, 209, 102, 0); }
+}
+#toMapBtn { border-image: var(--ui-bar-gold-brown) 6 fill / 6px stretch; color: #ffe9b8; position: sticky; bottom: -2px; z-index: 3; }
+
+/* Рюкзак — под врагом в правой колонке */
+.backpack {
+  width: 100%;
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px;
+  border: 7px solid transparent;
+  border-image: var(--ui-panel-riveted) 7 fill / 7px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.38);
+}
+.backpack h3 {
+  display: flex; align-items: center; gap: 6px; margin: 0;
+  font-family: var(--font-title); font-weight: 700; font-size: 19px; letter-spacing: 0.6px; color: #e2cfa6;
+}
+.backpack h3 .ico { font-size: 15px; }
+.inv-list { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 2px; scrollbar-width: thin; }
+.inv-slot { /* слот рюкзака — коричневый слот в 2× (slot-brown, slice 5 → 10px) */
+  position: relative; flex: 0 0 auto; width: 48px; height: 48px;
+  display: flex; align-items: center; justify-content: center;
+  border: 10px solid transparent;
+  border-image: var(--ui-slot-brown) 5 fill / 10px stretch;
+  image-rendering: pixelated;
+  cursor: help; font-size: 10px; color: #b9a888;
+  transition: filter 0.12s ease;
+}
+.inv-slot .ico { font-size: 21px; pointer-events: none; }
+/* Предметы без пиксельной иконки (например «Разведывательная карта» 🗺) показываются
+   эмодзи, поэтому у значка свой крупный размер — иначе он рисовался 10-пиксельным шрифтом слота. */
+.inv-slot .inv-em { font-size: 20px; line-height: 1; pointer-events: none; }
+.inv-slot:hover, .inv-slot:focus { filter: brightness(1.22); outline: none; }
+.inv-slot.inv-new { box-shadow: 0 0 0 2px #ffd166, 0 0 14px rgba(255, 200, 80, 0.65); animation: inv-pop 0.45s ease-out; }
+@keyframes inv-pop {
+  0% { transform: scale(0.6); box-shadow: 0 0 0 0 rgba(255, 200, 80, 0.85); }
+  60% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(255, 200, 80, 0.25); }
+  100% { transform: scale(1); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.7); }
+}
+.inv-slot .inv-eff {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  display: none; z-index: 60; width: max-content; max-width: 220px;
+  padding: 6px 9px; border-radius: 8px; border: 1px solid #8a6a3a;
+  background-image: var(--tex-paper), linear-gradient(180deg, #efe0bd, #d9c49a);
+  background-size: 160px 160px, auto;
+  color: #3a2a1c; font-size: 11px; line-height: 1.4; text-align: left;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+.inv-slot .inv-eff .ico { font-size: 14px; }
+.inv-slot:hover .inv-eff, .inv-slot:focus .inv-eff { display: block; }
+.inv-slot .inv-count { /* счётчик повторных расходников */
+  position: absolute; right: 2px; bottom: 2px;
+  font-family: var(--font-pixel); font-size: 9px; color: #ffe08a;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8); pointer-events: none;
+}
+
+/* Журнал боя (пергамент, сворачиваемый) */
+.log-box { width: 100%; max-width: 900px; margin: 0 auto; }
+.log-box summary { /* ярлык «Журнал боя» — пергаментная лента (bar-tan, slice 5) */
+  display: inline-flex; align-items: center; gap: 6px; padding: 1px 11px;
+  border: 5px solid transparent;
+  border-image: var(--ui-bar-tan) 5 fill / 5px stretch;
+  image-rendering: pixelated;
+  font-family: var(--font-title); font-weight: 700; font-size: 18px; letter-spacing: 0.6px; color: #33200e;
+  cursor: pointer; user-select: none; list-style: none;
+}
+.log-box summary::-webkit-details-marker { display: none; }
+.log-box summary::before { content: "\25B8"; color: #7a3a12; transition: transform 0.15s ease; }
+.log-box[open] summary::before { transform: rotate(90deg); }
+.log {
+  height: 110px; overflow-y: auto; margin-top: 4px; padding: 8px 12px;
+  font-family: var(--font-ui); font-size: 12px; line-height: 1.5; color: #4a3826;
+  background-image: var(--tex-paper), linear-gradient(180deg, #efe0bd, #dcc79d);
+  background-size: 160px 160px, auto;
+  border: 2px solid #8a6a3a; border-radius: 10px;
+  box-shadow: 0 5px 0 rgba(40, 26, 12, 0.5), inset 0 0 18px rgba(120, 80, 30, 0.25);
+  scrollbar-width: thin;
+}
+.log div { margin-bottom: 2px; }
+.log .ico { font-size: 14px; vertical-align: -0.18em; }
+.log div.log-me { border-left: 3px solid #2f9e63; padding-left: 6px; background: rgba(47, 158, 99, 0.12); }
+.log div.log-enemy { border-left: 3px solid #c0392b; padding-left: 6px; background: rgba(192, 57, 43, 0.12); }
+.log .win { color: #8a5a00; font-weight: 700; }
+.log .lose { color: #9c1f1f; font-weight: 700; }
+
+/* ===== Узкие ПК-окна (мобильной версии нет — игра только под ПК/Steam) ===== */
+@media (max-width: 1100px) {
+  .fighter { width: min(220px, 100%); }
+  .logo-text .l2 { letter-spacing: 3px; }
+  .btn-hud { padding: 1px 8px; font-size: 16px; }
+  .hud-chip span { display: none; }
+}
+/* Низкие ПК-окна (1366×768 и подобные): счётчики над полем компактнее, чтобы вся игра
+   влезала в экран без прокрутки даже с панелью навыков. */
+@media (max-height: 820px) {
+  .board-meta { font-size: 12px; gap: 4px 8px; }
+  .board-meta b { font-size: 11px; }
+  .meta-item { gap: 5px; padding: 0 6px 1px; }
+  .meta-item .ico { font-size: 14px; }
+  .skill-slot, .skill-btn { width: 80px; height: 80px; }
+  .skill-btn { font-size: 38px; }
+}
+/* Совсем низкие окна (720p): счётчики должны уложиться в одну строку над плитой 54px */
+@media (max-height: 760px) {
+  .board-meta { font-size: 11px; gap: 3px 6px; }
+  .board-meta b { font-size: 10px; }
+  .meta-item { gap: 4px; padding: 0 5px 1px; }
+  .meta-item .ico { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .torch svg, .torch::before, .sprite-breathe, .aura, .tile.movable, .inv-slot.inv-new { animation: none !important; }
+}
+
+/* ===== Сага: карта забега, трофеи, колода, костёр ===== */
+
+/* Общий оверлей поверх доски (как лавка) */
+.saga-overlay { /* окно саги — модальное по центру экрана (panel-dark, slice 7)
+   Узкое и высокое: список трофеев/колоды не растягивается по горизонтали, а панель тянется вниз */
+  position: fixed; z-index: 60; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(560px, 94vw); min-height: min(520px, 86vh); max-height: 92vh;
+  display: flex; flex-direction: column; gap: 6px; padding: 12px 14px;
+  overflow-y: auto;
+  border: 7px solid transparent;
+  border-image: var(--ui-panel-dark) 7 fill / 7px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 0 0 100vmax rgba(4, 3, 6, 0.62), 0 18px 50px rgba(0, 0, 0, 0.75);
+}
+.saga-overlay h3 { /* пергаментная плашка-заголовок (plaque-tan, slice 8) */
+  display: flex; align-items: center; gap: 8px; margin: 0; flex: 0 0 auto;
+  padding: 1px 12px;
+  border: 8px solid transparent;
+  border-image: var(--ui-plaque-tan) 8 fill / 8px stretch;
+  image-rendering: pixelated;
+  font-family: var(--font-title); font-weight: 800; font-size: 21px; letter-spacing: 1px;
+  color: #2d1a0a; text-shadow: 0 1px 0 rgba(255, 242, 208, 0.55);
+}
+/* нижние кнопки оверлеев не прячутся за прокруткой */
+#draftSkip, #pickCancel, #campfireSkip, #deckClose, #campaignClose { position: sticky; bottom: -2px; z-index: 3; }
+/* «Новая кампания» с подтверждением: второй клик подсвечен тревожным цветом */
+#campaignRestart.armed {
+  border-image: var(--ui-bar-hot) 6 fill / 6px stretch;
+  color: #ffd0c4;
+}
+.saga-overlay h3 .deck-count {
+  margin-left: auto; font-family: var(--font-pixel); font-weight: 400;
+  font-size: 8px; color: #5a3a18; letter-spacing: 0;
+}
+.saga-hint { font-size: 11px; line-height: 1.4; color: #c4b79c; flex: 0 0 auto; }
+.saga-hint b { color: #ffd166; }
+.saga-hint small { display: inline-block; margin-top: 2px; font-size: 10.5px; color: #a99d86; }
+/* Модальные окна саги/лавки затемняют экран (box-shadow), но доска и нижняя панель
+   остаются под ними: пока окно открыто, клики по сцене и футеру не проходят.
+   ВАЖНО: сами окна — потомки .stage (лежат в .board-frame), поэтому им возвращаем
+   pointer-events: auto, иначе кнопки внутри окон не нажимаются. */
+body:has(.saga-overlay:not(.hidden), #shopOverlay:not(.hidden)) .stage,
+body:has(.saga-overlay:not(.hidden), #shopOverlay:not(.hidden)) .foot { pointer-events: none; }
+#shopOverlay, .saga-overlay { pointer-events: auto; }
+/* Карте нужна ширина: сетка узлов в 3 колонки (22/50/78%) */
+#mapOverlay { width: min(760px, 94vw); }
+/* Меню кампании — компактное окно поверх остальных (не прячет карту/лавку за собой) */
+#campaignOverlay { z-index: 70; width: min(480px, 92vw); min-height: 0; }
+
+/* --- Карта --- */
+.map-canvas { position: relative; flex: 1 1 auto; min-height: 420px; padding-bottom: 6px; }
+/* Линии — под узлами: SVG лежит ниже кнопок узлов (z-index) и не принимает клики,
+   поэтому штрихи не перекрывают значки, а узлы остаются полностью непрозрачными. */
+.map-links { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; overflow: visible; }
+.map-links line { stroke: #5f5c6b; stroke-width: 2.4; stroke-dasharray: 5 4; opacity: 0.7; }
+.map-links line.link-done { stroke: #a8823f; opacity: 0.9; }
+.map-links line.link-avail { stroke: #ffd166; stroke-width: 3.4; opacity: 1; filter: drop-shadow(0 0 4px rgba(255, 209, 102, 0.6)); }
+.map-node { /* узел карты — коричневый слот (slot-brown, slice 5) */
+  position: absolute; z-index: 1; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  width: 44px; height: 44px;
+  /* Плотная подложка в цвет слота: у слота скруглённые прозрачные углы, и без неё
+     линии маршрута просвечивали сквозь узел и «перечёркивали» значок. */
+  background-color: #4d3e35;
+  border: 5px solid transparent;
+  border-image: var(--ui-slot-brown) 5 fill / 5px stretch;
+  image-rendering: pixelated;
+  color: #e9dcc0;
+  font-family: var(--font-ui);
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+.map-node .node-ico { font-size: 19px; line-height: 1; }
+.map-node .node-check {
+  position: absolute; top: -6px; right: -6px;
+  width: 15px; height: 15px; border-radius: 50%;
+  background: #2f7a3a; border: 1.5px solid #14603c; color: #d9ffe9;
+  font-size: 9px; line-height: 12px; font-weight: 700; text-align: center;
+}
+/* Приглушение — фильтрами, а не opacity: подложка узла остаётся плотной и прячет линии под собой */
+.map-node.locked { filter: grayscale(0.65) brightness(0.68); cursor: default; }
+.map-node.locked .node-ico { opacity: 0.6; }
+.map-node.done { filter: brightness(0.94); }
+.map-node.done .node-ico { filter: grayscale(0.35); opacity: 0.85; }
+.map-node.type-elite { box-shadow: 0 0 0 2px rgba(190, 78, 92, 0.8); }
+.map-node.type-boss { width: 54px; height: 54px; box-shadow: 0 0 0 2px rgba(176, 106, 255, 0.8), 0 0 14px rgba(176, 106, 255, 0.45); }
+.map-node.type-boss .node-ico { font-size: 25px; }
+.map-node.current { box-shadow: 0 0 0 2px #ffd166, 0 0 12px rgba(255, 209, 102, 0.5); }
+.map-node.avail {
+  cursor: pointer;
+  animation: node-pulse 1.6s ease-in-out infinite;
+}
+.map-node.avail:hover { transform: translate(-50%, -50%) scale(1.14); }
+@keyframes node-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(255, 209, 102, 0.75), 0 0 6px rgba(255, 209, 102, 0.3); }
+  50% { box-shadow: 0 0 0 2px rgba(255, 232, 152, 0.95), 0 0 16px rgba(255, 209, 102, 0.8); }
+}
+.map-legend { /* легенда — пергаментная лента (bar-tan, slice 5) */
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 4px 12px; padding: 4px 12px; flex: 0 0 auto;
+  font-family: var(--font-ui); font-size: 12px; line-height: 1.2; color: #2a1a0a;
+  border: 5px solid transparent;
+  border-image: var(--ui-bar-tan) 5 fill / 5px stretch;
+  image-rendering: pixelated;
+}
+.map-legend .legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.map-legend .legend-ico { font-size: 13px; line-height: 1; }
+.map-legend .legend-routes {
+  display: inline-flex; align-items: center; gap: 8px; padding-left: 10px;
+  border-left: 1px solid rgba(51, 32, 14, 0.35);
+}
+.map-legend .legend-line { display: inline-block; width: 20px; height: 0; border-top: 2.5px dashed #5f5c6b; }
+.map-legend .legend-line.lg-done { border-top-style: solid; border-top-color: #8a6524; }
+.map-legend .legend-line.lg-avail { border-top-style: solid; border-top-color: #8f6100; box-shadow: 0 0 5px rgba(255, 209, 102, 0.9); }
+
+/* --- Трофеи (драфт) --- */
+.draft-list { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; }
+.draft-card { /* карточка трофея — стальная клавиша (bar-dark → bar-gold);
+   сетка-области: иконка | имя + сила | описание | копии — текст ровно в одну линию по колонке */
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "face name stat"
+    "face desc desc"
+    "face copies copies";
+  column-gap: 14px; row-gap: 3px;
+  align-items: center; text-align: left;
+  padding: 6px 12px 6px 6px;
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-dark) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  color: #e9dcc0;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+.draft-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-image: var(--ui-bar-gold) 6 fill / 6px stretch;
+  filter: brightness(1.08);
+}
+.draft-face { /* лицо трофея — тёмный слот (slot, slice 5) */
+  grid-area: face; align-self: center; position: relative; width: 44px; height: 44px;
+  border: 5px solid transparent;
+  border-image: var(--ui-slot) 5 fill / 5px stretch;
+  image-rendering: pixelated;
+  display: block; overflow: hidden;
+}
+.draft-face .tile-emoji { font-size: 19px; padding-bottom: 0; }
+.draft-name { grid-area: name; font-family: var(--font-title); font-weight: 700; font-size: 19px; letter-spacing: 0.5px; color: #ffe2a6; }
+.draft-stat { grid-area: stat; align-self: center; font-family: var(--font-pixel); font-weight: 400; font-size: 10px; text-align: right; }
+.draft-stat.p-attack, .draft-stat.p-vampire { color: #ff8a8a; }
+.draft-stat.p-poison { color: #c9ff4f; }
+.draft-stat.p-heal, .draft-stat.p-cleanse { color: #6bffb0; }
+.draft-stat.p-block, .draft-stat.p-debuff { color: #7db8ff; }
+.draft-stat.p-boost { color: #ffd166; }
+.draft-stat.p-trap { color: #c9b3ff; }
+.draft-stat.p-thorns { color: #ffb0d0; }
+.draft-stat.p-trade { color: #ffe08a; }
+
+/* --- Редкости плиток: цвет и подпись в карточке трофея, мини-плитках и на поле --- */
+.draft-rarity { /* подпись редкости рядом с именем трофея */
+  display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 9px;
+  border: 1px solid currentColor; font-family: var(--font-ui); font-size: 9.5px; font-weight: 700;
+  letter-spacing: 0.3px; vertical-align: middle;
+}
+.draft-rarity.rarity-common { color: #a9b4c2; }
+.draft-rarity.rarity-rare { color: #6fb2ff; }
+.draft-rarity.rarity-epic { color: #c48bff; }
+.draft-rarity.rarity-legendary { color: #ffc24d; }
+.draft-card.rarity-rare { box-shadow: inset 0 0 0 2px rgba(111, 178, 255, 0.5); }
+.draft-card.rarity-epic { box-shadow: inset 0 0 0 2px rgba(196, 139, 255, 0.6); }
+.draft-card.rarity-legendary { box-shadow: inset 0 0 0 2px rgba(255, 194, 77, 0.85), 0 0 14px rgba(255, 194, 77, 0.28); }
+.tile-mini.rarity-rare .mini-face { box-shadow: inset 0 0 0 1.5px #5aa9ff; }
+.tile-mini.rarity-epic .mini-face { box-shadow: inset 0 0 0 1.5px #b46bff; }
+.tile-mini.rarity-legendary .mini-face { box-shadow: inset 0 0 0 1.5px #ffb347, 0 0 8px rgba(255, 179, 71, 0.45); }
+.tile.rarity-epic .tile-art { filter: drop-shadow(0 0 4px rgba(180, 107, 255, 0.55)); }
+.tile.rarity-legendary .tile-art { filter: drop-shadow(0 0 5px rgba(255, 179, 71, 0.6)); }
+/* Описание трофея не обрезается: карточка растёт, а окно при необходимости прокручивается
+   (раньше -webkit-line-clamp: 2 срезал хвост длинных описаний вроде «Чумы» и «Эха»). */
+.draft-desc { grid-area: desc; font-size: 11px; line-height: 1.35; color: #b9ad95; }
+.draft-copies { grid-area: copies; font-size: 10px; color: #8fe9f5; }
+
+/* --- Мини-плитки (колода/пикер) --- */
+/* Сетка мини-плиток: ряды не растягиваются по высоте окна (align-content: start) */
+.deck-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: min-content; align-content: start; gap: 6px; flex: 1 1 auto; }
+.tile-mini { /* мини-плитка колоды — тёмный слот (slot, slice 4) */
+  position: relative; display: flex; align-items: center; gap: 8px;
+  padding: 3px 7px 3px 4px;
+  border: 4px solid transparent;
+  border-image: var(--ui-slot) 4 fill / 4px stretch;
+  image-rendering: pixelated;
+  color: #e9dcc0;
+  text-align: left; min-height: 38px; overflow: hidden;
+  transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+}
+.mini-face {
+  position: relative; flex: 0 0 auto; width: 28px; height: 28px; border-radius: 6px;
+  background: radial-gradient(120% 90% at 50% 22%, #3d3145, #221a2a 60%, #15101c 100%);
+  box-shadow: inset 0 0 0 1.5px #5a4a5e; overflow: hidden;
+}
+.mini-face .tile-emoji { font-size: 15px; padding-bottom: 0; }
+.mini-face .tile-art { position: absolute; inset: 0; display: block; border-radius: 5px; background-repeat: no-repeat; }
+.tile-mini-name {
+  flex: 1 1 auto; font-size: 10.5px; font-weight: 600; line-height: 1.15;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tile-mini-power { flex: 0 0 auto; font-family: var(--font-pixel); font-weight: 400; font-size: 10px; }
+.tile-mini-power b { font-weight: 400; }
+.tile-mini-power .p-attack, .tile-mini-power .p-vampire { color: #ff8a8a; }
+.tile-mini-power .p-poison { color: #c9ff4f; }
+.tile-mini-power .p-heal, .tile-mini-power .p-cleanse { color: #6bffb0; }
+.tile-mini-power .p-block, .tile-mini-power .p-debuff { color: #7db8ff; }
+.tile-mini-power .p-boost { color: #ffd166; }
+.tile-mini-power .p-trap { color: #c9b3ff; }
+.tile-mini-power .p-thorns { color: #ffb0d0; }
+.tile-mini-power .p-trade { color: #ffe08a; }
+.tile-mini.pickable:hover:not(:disabled) { box-shadow: 0 0 0 2px #ffd166, 0 0 12px rgba(255, 209, 102, 0.5); transform: translateY(-1px); }
+.tile-mini.pickable:hover:disabled { box-shadow: none; transform: none; }
+.tile-mini.trained { box-shadow: 0 0 0 2px #6fbf4a; }
+.tile-mini.trained::after { /* бейдж заточки: показывает, сколько уже вложено */
+  content: attr(data-plus); position: absolute; top: -5px; right: -4px;
+  min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px;
+  background: #2f7a3a; border: 1.5px solid #14603c; color: #d9ffe9;
+  font-size: 9px; line-height: 12px; font-weight: 700; text-align: center;
+}
+.tile-mini.locked { /* «Сеть» и прочее неточимое — приглушено и не нажимается */
+  filter: grayscale(0.7) brightness(0.7); cursor: not-allowed;
+}
+
+/* --- Костёр --- */
+.campfire-choices { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; }
+.campfire-choice { /* выбор у костра — дерево с золотыми углами (bar-gold-brown, slice 6) */
+  padding: 6px 12px; text-align: left;
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-gold-brown) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  color: #ffe2a6; font-family: var(--font-ui); font-size: 12px; line-height: 1.45;
+  transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+}
+.campfire-choice b { font-family: var(--font-title); font-weight: 700; font-size: 20px; letter-spacing: 0.6px; color: #ffe9b8; }
+.campfire-choice:hover { transform: translateY(-2px); filter: brightness(1.12); box-shadow: 0 0 14px rgba(255, 138, 42, 0.35); }
+.campfire-choice small { color: #cdbb9c; font-size: 9.5px; }
+
+/* --- Услуги лавки --- */
+.shop-services { display: flex; gap: 6px; position: relative; padding-top: 8px; }
+.shop-services::before { /* кованая черта-разделитель (hbar) */
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 5px;
+  background: var(--ui-hbar) left center / auto 5px repeat-x;
+  image-rendering: pixelated; opacity: 0.9;
+}
+.btn-service { /* услуга лавки — стальная клавиша (bar-dark, slice 6) */
+  flex: 1 1 auto; padding: 1px 9px;
+  border: 6px solid transparent;
+  border-image: var(--ui-bar-dark) 6 fill / 6px stretch;
+  image-rendering: pixelated;
+  color: #e9dcc0; font-family: var(--font-title); font-weight: 700; font-size: 18px; letter-spacing: 0.4px; line-height: 1.15;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+.btn-service:hover:not(:disabled) { border-image: var(--ui-bar-gold) 6 fill / 6px stretch; transform: translateY(-1px); color: #ffe9b8; }
+.btn-service:disabled { opacity: 0.45; cursor: default; }
+
+/* Компактный режим лавки/саги на низких экранах: всё видно без среза */
+@media (max-height: 760px) {
+  #shopOverlay { gap: 5px; padding: 8px 10px; }
+  #shopOverlay h3 { font-size: 19px; }
+  button.offer { padding: 3px 8px; font-size: 11px; gap: 1px; line-height: 1.25; }
+  .offer b { font-size: 16px; }
+  .offer .offer-desc { font-size: 10px; }
+  .shop-services { gap: 5px; padding-top: 8px; }
+  .btn-service { padding: 1px 7px; font-size: 15px; }
+  #shopOverlay .btn-stone { padding: 2px 10px; font-size: 17px; }
+  .saga-overlay { gap: 4px; padding: 7px 9px; }
+  .saga-overlay h3 { font-size: 19px; }
+  .saga-hint { font-size: 9.5px; }
+  .map-canvas { min-height: 320px; }
+  .draft-card { padding: 4px 10px 4px 5px; }
+  .campfire-choice { padding: 4px 10px; font-size: 11px; }
+}
+
+/* Просмотр колоды — «подглядывание» поверх любого оверлея */
+#deckOverlay { z-index: 62; }
+
+/* Оверлеи саги крупнее на высоких экранах */
+@media (min-height: 900px) {
+  .map-node { width: 50px; height: 50px; }
+  .map-node .node-ico { font-size: 23px; }
+  .map-node.type-boss { width: 60px; height: 60px; }
+  .map-node.type-boss .node-ico { font-size: 28px; }
+  .map-canvas { min-height: 480px; }
+  .tile-mini { min-height: 40px; }
+  .mini-face { width: 34px; height: 34px; }
+  .mini-face .tile-emoji { font-size: 18px; }
+  .tile-mini-name { font-size: 11px; }
+  .tile-mini-power { font-size: 11px; }
+  .draft-face { width: 44px; height: 44px; }
+  .draft-face .tile-emoji { font-size: 23px; }
+  .draft-name { font-size: 21px; }
+  .draft-desc, .draft-copies { font-size: 10.5px; }
+  .campfire-choice { font-size: 13.5px; padding: 8px 14px; }
+  .saga-hint { font-size: 11.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-node.avail { animation: none; }
+}
+
+/* =====================================================================
+   GSAP-слои боевых эффектов (src/ui/animations.js):
+   #fxFlash — мгновенная цветная вспышка экрана при ударах/критах/скиллах;
+   #fxVignette — красная виньетка при смерти героя;
+   #flLayer — всплывающие числа урона (DOM + GSAP, чётче канваса);
+   .fx-ring — расходящееся кольцо-шоквейв, .fx-skill — аура навыка.
+   ===================================================================== */
+#fxFlash {
+  position: fixed; inset: 0; z-index: 80; pointer-events: none;
+  opacity: 0; background: #fff; will-change: opacity;
+}
+#fxVignette {
+  position: fixed; inset: 0; z-index: 55; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(110, 4, 12, 0.42) 100%);
+  box-shadow: inset 0 0 130px 46px rgba(168, 16, 26, 0.55);
+}
+#flLayer { position: fixed; inset: 0; z-index: 92; pointer-events: none; overflow: hidden; }
+
+.fl {
+  position: absolute; left: 0; top: 0;
+  font-family: var(--font-pixel);
+  font-size: 15px; line-height: 1; letter-spacing: 0.5px;
+  white-space: nowrap; /* центрирование — GSAP xPercent/yPercent, чтобы не спорить с анимацией */
+  text-shadow: 2px 2px 0 #140a14, -2px 2px 0 #140a14, 2px -2px 0 #140a14, -2px -2px 0 #140a14,
+               0 0 10px currentColor, 0 0 22px currentColor;
+  will-change: transform, opacity;
+}
+.fl-dmg    { color: #ff9a8a; }
+.fl-crit   { color: #ffd54a; font-size: 23px; text-shadow: 3px 3px 0 #140a14, -3px 3px 0 #140a14, 3px -3px 0 #140a14, -3px -3px 0 #140a14, 0 0 12px #ffcf3d, 0 0 30px #ffb030, 0 0 46px #ff7a3a; }
+.fl-heal   { color: #7dffb8; }
+.fl-miss   { color: #cfc8b8; font-size: 12px; }
+.fl-poison { color: #d4ff7a; }
+.fl-gold   { color: #ffd166; }
+.fl-block  { color: #9fc8ff; }
+.fl-ice    { color: #8fe9f5; }
+.fl-stun   { color: #ffe08a; }
+.fl-reflect{ color: #c9b3ff; }
+.fl-debuff { color: #b06aff; }
+.fl-forge  { color: #ffd166; font-size: 18px; }
+
+/* Кольцо-шоквейв при крите и взрывах */
+.fx-ring {
+  position: absolute; left: 0; top: 0; pointer-events: none;
+  width: 60px; height: 60px; margin: -30px 0 0 -30px;
+  border: 3px solid #ffd54a; border-radius: 50%;
+  box-shadow: 0 0 18px rgba(255, 213, 74, 0.75), inset 0 0 12px rgba(255, 213, 74, 0.45);
+  opacity: 0; will-change: transform, opacity;
+}
+.fx-ring.ring-red    { border-color: #ff7a6a; box-shadow: 0 0 18px rgba(255, 122, 106, 0.7), inset 0 0 12px rgba(255, 122, 106, 0.4); }
+.fx-ring.ring-blue   { border-color: #9fc8ff; box-shadow: 0 0 18px rgba(159, 200, 255, 0.7), inset 0 0 12px rgba(159, 200, 255, 0.4); }
+.fx-ring.ring-green  { border-color: #7dffb8; box-shadow: 0 0 18px rgba(125, 255, 184, 0.7), inset 0 0 12px rgba(125, 255, 184, 0.4); }
+
+/* Аура навыка над героем */
+.fx-skill {
+  position: absolute; left: 0; top: 0; pointer-events: none;
+  width: 130px; height: 130px; margin: -65px 0 0 -65px;
+  border-radius: 50%; opacity: 0; will-change: transform, opacity;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.55) 0%, rgba(255, 213, 74, 0.35) 34%, rgba(255, 176, 48, 0.12) 58%, transparent 72%);
+  border: 2px solid rgba(255, 224, 130, 0.85);
+  box-shadow: 0 0 26px rgba(255, 190, 60, 0.55);
+}
+.fx-skill.skill-blue  { background: radial-gradient(circle, rgba(220, 242, 255, 0.6) 0%, rgba(159, 200, 255, 0.38) 34%, rgba(90, 134, 201, 0.14) 58%, transparent 72%); border-color: #9fc8ff; box-shadow: 0 0 26px rgba(120, 170, 255, 0.55); }
+.fx-skill.skill-green { background: radial-gradient(circle, rgba(224, 255, 240, 0.6) 0%, rgba(125, 255, 184, 0.4) 34%, rgba(47, 191, 107, 0.16) 58%, transparent 72%); border-color: #7dffb8; box-shadow: 0 0 26px rgba(80, 230, 140, 0.55); }
+.fx-skill.skill-gold  { background: radial-gradient(circle, rgba(255, 246, 216, 0.62) 0%, rgba(255, 209, 102, 0.4) 34%, rgba(255, 176, 48, 0.16) 58%, transparent 72%); border-color: #ffd166; box-shadow: 0 0 26px rgba(255, 190, 60, 0.6); }
+.fx-skill.skill-violet{ background: radial-gradient(circle, rgba(240, 232, 255, 0.6) 0%, rgba(201, 179, 255, 0.4) 34%, rgba(122, 90, 220, 0.16) 58%, transparent 72%); border-color: #c9b3ff; box-shadow: 0 0 26px rgba(160, 120, 255, 0.55); }
+
+/* ===== Зарядка цепочки ↑+ (бафф плиток) =====
+   .fx-boost-orb — летящий заряд-орб по звеньям цепочки;
+   .fx-boost-beam — вертикальный луч-связь «плитки теперь одно целое»;
+   .fl-boost — всплывающее «+N» над верхней плиткой;
+   .tile.boost-glow / .boost-glow-top — вспышки звеньев и панч верхней плитки. */
+.fx-boost-orb {
+  position: absolute; left: -7px; top: -7px; width: 14px; height: 14px;
+  border-radius: 4px; border: 2px solid #fff0b8;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #ffe9a8 38%, #ffd166 62%, #ffb030 100%);
+  box-shadow: 0 0 12px 3px rgba(255, 209, 102, 0.95), 0 0 28px 9px rgba(255, 176, 48, 0.65);
+  opacity: 0; will-change: transform, opacity; pointer-events: none;
+}
+.fx-boost-beam {
+  position: absolute; left: -5px; top: 0; width: 10px; height: 0;
+  background: linear-gradient(180deg, rgba(255, 246, 216, 0.95), rgba(255, 209, 102, 0.75) 55%, rgba(255, 176, 48, 0.25));
+  border-radius: 5px;
+  box-shadow: 0 0 10px 2px rgba(255, 190, 60, 0.8), 0 0 24px 7px rgba(255, 176, 48, 0.5);
+  opacity: 0; will-change: transform, opacity; pointer-events: none;
+  transform-origin: 50% 0%;
+}
+.fl-boost { color: #ffd54a; font-size: 21px; }
+
+.tile.boost-glow {
+  border-color: #ffd166 !important;
+  box-shadow: 0 0 0 2px rgba(255, 214, 130, 0.95), 0 0 22px rgba(255, 190, 60, 0.9), inset 0 0 14px rgba(255, 190, 60, 0.5) !important;
+}
+.tile.boost-glow-top {
+  border-color: #ffe08a !important;
+  box-shadow: 0 0 0 3px rgba(255, 224, 138, 1), 0 0 30px rgba(255, 190, 60, 1), 0 0 54px rgba(255, 176, 48, 0.65), inset 0 0 18px rgba(255, 190, 60, 0.6) !important;
+  animation: boostTopPunch 0.62s ease-out;
+  z-index: 3;
+}
+@keyframes boostTopPunch {
+  0% { transform: scale(1.16); }
+  55% { transform: scale(0.97); }
+  80% { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+.tile.boost-glow-top .boost-note.received { color: #ffe08a; }
+
+/* HP-полоса: тревожный пульс при низком здоровье */
+.hp-bar.hp-low { animation: hpLowPulse 0.9s ease-in-out infinite; }
+@keyframes hpLowPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 80, 80, 0); }
+  50% { box-shadow: 0 0 14px 2px rgba(255, 80, 80, 0.55); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hp-bar.hp-low { animation: none; }
+  .tile.boost-glow-top { animation: none; }
+}
