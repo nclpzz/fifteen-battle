@@ -137,6 +137,20 @@ const MENU_ITEMS = [
   ['🏳 Новая кампания', () => newCampaign()],
 ];
 
+/* Явный режим разработки (P0.1): в обычном запуске меню «🧪 Читы» скрыто, а действия
+   cheatActions остаются доступными тестам и консоли. Включить меню:
+   ?dev=1 (или ?dev), либо якорь #dev в адресе страницы. */
+export function isDevMode() {
+  try {
+    if (typeof location === 'undefined' || !location) return false;
+    const search = String(location.search || '');
+    const hash = String(location.hash || '');
+    return /(?:^|[?&])dev(?:=(?:1|true|on))?(?:&|$)/.test(search) || /^#dev$/i.test(hash);
+  } catch (e) {
+    return false;
+  }
+}
+
 // Выпадающее меню в левом верхнем углу (без вёрстки: <details> + обычные кнопки)
 export function bindCheats() {
   if (typeof document === 'undefined' || !document.body) return null;

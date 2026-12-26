@@ -6,7 +6,7 @@
 import {
   ENEMY_SCALING, ELITE_MODIFIERS, BOSS_MODIFIERS,
   WARDEN_SHIELD_GAIN, WARDEN_SHIELD_CAP, ROBBER_STEAL, ROBBER_LOOT_BONUS,
-  HUNTER_MOVE_THRESHOLD, HUNTER_ATTACK_BONUS,
+  HUNTER_MOVE_THRESHOLD, HUNTER_ATTACK_BONUS, experimentalStartHp,
 } from './balance.js';
 
 export const ENEMIES = [
@@ -30,13 +30,19 @@ export const ENEMIES = [
 /* wins — прогресс ТЕКУЩЕГО забега (0 = первый бой, 1 = второй и т.д.), а не общий счётчик побед meta.wins.
    node: { type: 'battle' | 'elite' | 'boss' } — элита и босс получают надбавку к БАЗОВЫМ HP/атаке:
    так множитель не умножает уже прокачанного врага (wins) и не создаёт непроходимую стену. */
-export function makeEnemy(wins, random = Math.random, node = null) {
+export function makeEnemy(wins, random = Math.random, node = null, options = {}) {
   const w = Math.max(0, wins || 0);
   const base = w < ENEMIES.length ? ENEMIES[w] : ENEMIES[Math.floor(random() * ENEMIES.length)];
   const e = { ...base, armor: base.armor || 0 };
   e.hp = base.hp + ENEMY_SCALING.hpPerWin * w;
   e.atk = base.atk + Math.floor(w / ENEMY_SCALING.atkWinsStep) * ENEMY_SCALING.atkPerWins;
   e.reward = base.reward + ENEMY_SCALING.rewardPerWin * w;
+  // Эксперимент темпа (P1.2, по умолчанию выключен): только обычный гоблин стартового
+  // узла акта 1. Повтор боя и загрузка снимка сюда не попадают — там враг уже со своими HP.
+  const startHp = experimentalStartHp({
+    id: base.id, hp: e.hp, runWins: w, nodeType: node && node.type ? node.type : 'battle', act: options.act || 1,
+  });
+  if (startHp !== null) e.hp = startHp;
 
   if (node && node.type === 'elite') {
     e.hp += Math.round(base.hp * (ELITE_MODIFIERS.hpMul - 1));

@@ -442,6 +442,25 @@ export function rollDraftOffers(deckIds, options = {}) {
   return offers;
 }
 
+/* Обещание первого трофея ПО ДЕЙСТВУЮЩИМ гарантиям драфта — без RNG и без генерации
+   предложений (прилавок/набор заранее не считаются). Возвращает:
+     minRarity — минимальную редкость, которую гарантирует источник (DRAFT_GUARANTEE плюс
+                 ранняя гарантия «редкая или выше» для первых двух обычных побед);
+     echo      — попадёт ли «Эхо» в предложения первого трофея (победа №1, плитки ещё нет
+                 в колоде, лимит копий не исчерпан и реролл его не исключил).
+   Используется подсказкой в пустом рюкзаке первого боя (P0.3). */
+export function draftPromiseFor({ deckIds = [], source = 'battle', act = 1, wins = 0, exclude = [] } = {}) {
+  const earlyBattle = source === 'battle' && wins >= 1 && wins <= 2 ? 'rare' : null;
+  const minRarity = earlyBattle || draftGuarantee(source) || null;
+  const counts = {};
+  for (const id of Array.isArray(deckIds) ? deckIds : []) counts[id] = (counts[id] || 0) + 1;
+  const excluded = new Set(Array.isArray(exclude) ? exclude : []);
+  const echoDef = tileDef('echo');
+  const echo = source === 'battle' && wins === 1 && !excluded.has('echo') &&
+    isGeneratable(echoDef) && (counts.echo || 0) < MAX_COPIES;
+  return { minRarity, echo, source, act, wins };
+}
+
 // Замена одной плитки колоды на новую: возвращает НОВЫЙ массив (иммутабельно для тестов).
 // Жертва не может быть той же плиткой с единственной копией? — может: 1 копию меняем на 1 копию.
 // Замена плитки колоды: по индексу (если передан и валиден — замена именно этой копии)

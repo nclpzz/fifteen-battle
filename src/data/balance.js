@@ -76,6 +76,20 @@ export function levelBonus(level) {
   return lv === 0 ? 0 : 2 * lv - 1;
 }
 
+// ----- Темп первого боя: эксперимент (P1.2, ПО УМОЛЧАНИЮ ВЫКЛЮЧЕН) -----
+// Только у ОБЫЧНОГО гоблина стартового узла акта 1 начальные и максимальные HP равны
+// max(1, round(обычные HP × ratio)): 96 → 67 при ratio 0.70. Атака, награды, правила и
+// все прочие враги (элита, босс, последующие узлы, повтор боя, загрузка снимка) не меняются:
+// повтор и загрузка уже несут готовые HP врага и множитель заново не применяют.
+export const FIRST_BATTLE_HP_EXPERIMENT = { enabled: false, ratio: 0.70 };
+
+// HP экспериментального стартового гоблина (или null, если эксперимент выключен/не тот враг).
+export function experimentalStartHp({ id, hp, runWins = 0, nodeType = 'battle', act = 1 } = {}) {
+  if (!FIRST_BATTLE_HP_EXPERIMENT.enabled) return null;
+  if (id !== 'goblin' || runWins !== 0 || nodeType !== 'battle' || act !== 1) return null;
+  return Math.max(1, Math.round((Number(hp) || 0) * FIRST_BATTLE_HP_EXPERIMENT.ratio));
+}
+
 // ----- Враг -----
 // Масштабирование по прогрессу ТЕКУЩЕГО забега (run.wins): рост плавный, потому что
 // колода игрока между боями растёт медленно (трофеи, тренировки, предметы).

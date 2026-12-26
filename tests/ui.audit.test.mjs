@@ -131,19 +131,26 @@ test('«Капкан» и «Эхо» рисуются пиксель-иконк�
     'tileGlyphHtml используется на поле, в мини-плитках и в карточке трофея');
 });
 
-test('плитка без спрайта: у snare/echo пиксель-символ, у остальных — эмодзи', () => {
+test('плитка без спрайта: у snare/echo/chest/herb пиксель-символ, у остальных — эмодзи', () => {
   state.init();
   const st = state.gameState;
   const ctx = { upgrades: {}, meta: state.meta };
   st.grid[0] = makeTile('snare', ctx);
   st.grid[1] = makeTile('echo', ctx);
   st.grid[2] = makeTile('herb', ctx);
+  st.grid[3] = makeTile('chest', ctx);
+  st.grid[4] = makeTile('web', ctx);
   render.render();
   const board = document.getElementById('board');
   assert.equal(board.children.length, 16, 'поле отрисовано');
   assert.match(board.children[0].innerHTML, /sp-tile-snare/, 'капкан — пиксель-иконка');
   assert.match(board.children[1].innerHTML, /sp-tile-echo/, 'эхо — пиксель-иконка');
-  assert.match(board.children[2].innerHTML, /tile-emoji/, 'травы остаются эмодзи-заглушкой');
+  // P1.3: «Травы» и «Сундук» приведены к общей рамке и масштабу оружия (локальные пиксель-иконки)
+  assert.match(board.children[2].innerHTML, /sp-tile-herb/, 'травы — пиксель-иконка');
+  assert.match(board.children[3].innerHTML, /sp-tile-chest/, 'сундук — пиксель-иконка');
+  assert.doesNotMatch(board.children[3].innerHTML, /tile-label/, 'у плитки с пиксель-иконкой нет подписи сверху');
+  // у плиток без своей иконки остаётся эмодзи-заглушка с подписью
+  assert.match(board.children[4].innerHTML, /tile-emoji/, 'сеть остаётся эмодзи-заглушкой');
   // символы PX_ART регистрируются в #sp-defs через pxBuildSymbol (в DOM-заглушке insertAdjacentHTML — no-op)
   assert.match(renderSrc, /function registerSprites\(\)\s*\{\s*const defs = document\.getElementById\('sp-defs'\);\s*for \(const id in PX_ART\)/,
     'все PX_ART-символы попадают в спрайт-дефы');
@@ -172,7 +179,7 @@ test('слои окон: колода видна поверх лавки, но �
   const deckZ = css.match(/#deckOverlay\s*\{[^}]*z-index:\s*(\d+)/);
   const shopZ = css.match(/#shopOverlay\s*\{[^}]*z-index:\s*(\d+)/);
   assert.ok(deckZ && shopZ && Number(deckZ[1]) > Number(shopZ[1]), 'просмотр колоды виден поверх лавки');
-  assert.match(renderSrc, /function renderDeckView\(\)[\s\S]{0,1200}campaignOverlay[\s\S]{0,80}classList\.add\('hidden'\)/,
+  assert.match(renderSrc, /function renderDeckView\((?:tab = deckTab)?\)[\s\S]{0,1400}campaignOverlay[\s\S]{0,80}classList\.add\('hidden'\)/,
     'колода закрывает меню кампании');
   assert.match(renderSrc, /function renderCampaignMenu\(armed = false\)[\s\S]{0,700}deckOverlay[\s\S]{0,80}classList\.add\('hidden'\)/,
     'меню кампании закрывает колоду');

@@ -618,15 +618,14 @@ button.hud-chip.low b { color: #ff6b6b; }
   font-size: calc(var(--tile) * 0.4); line-height: 1;
   pointer-events: none; filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.65));
 }
-/* Пиксель-иконка плитки для тех, у кого нет ни спрайта, ни надёжного эмодзи (🪤 и 🪃
-   отсутствуют в старых шрифтах и рисовались «квадратиком»): та же позиция, что у .tile-emoji */
+/* Пиксель-иконка плитки для тех, у кого нет ни спрайта, ни надёжного эмодзи (🪤, 🪃, 💰, 🌿):
+   та же рамка и масштаб, что у оружия: иконка 12×12 растянута до 70% плитки, подписи сверху нет. */
 .tile-px {
   position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
-  padding-bottom: calc(var(--tile) * 0.12);
   pointer-events: none;
 }
 .tile-px svg {
-  width: 54%; height: 54%; display: block; image-rendering: pixelated;
+  width: 70%; height: 70%; display: block; image-rendering: pixelated;
   filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.65));
 }
 .mini-face .tile-px, .draft-face .tile-px { padding-bottom: 0; }
@@ -1290,6 +1289,7 @@ body:has(.saga-overlay:not(.hidden), #shopOverlay:not(.hidden)) .foot { pointer-
   grid-template-areas:
     "face name stat"
     "face desc desc"
+    "face extra extra"
     "face copies copies";
   column-gap: 14px; row-gap: 3px;
   align-items: center; text-align: left;
@@ -1585,4 +1585,133 @@ body:has(.saga-overlay:not(.hidden), #shopOverlay:not(.hidden)) .foot { pointer-
 @media (prefers-reduced-motion: reduce) {
   .hp-bar.hp-low { animation: none; }
   .tile.boost-glow-top { animation: none; }
+}
+
+/* ===== P0.1: подпись верхнего ряда на раме и плашка обучения =====
+   Обе — абсолютные плашки внутри рамы: высота сцены и бюджет --tile не меняются. */
+.board-row-label {
+  position: absolute; top: -7px; left: 9px; z-index: 4;
+  padding: 0 7px; border-radius: 3px;
+  background: #4d3e35; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 230, 180, 0.18);
+  font-family: var(--font-pixel); font-size: 9px; line-height: 14px; letter-spacing: 0.4px;
+  color: #ffe2a6; text-shadow: 0 1px 0 #000; white-space: nowrap; pointer-events: none;
+}
+/* Верхний ряд рун начинается правее подписи «Залп →», чтобы они не накладывались */
+.board-frame .rune-row.top { left: 78px; }
+/* Пока плашка обучения занимает место строки счётчиков, сама строка временно скрыта */
+.board-wrap:has(.board-frame.has-tutorial) .board-meta { visibility: hidden; }
+.tutorial-hint {
+  position: absolute; top: -52px; left: 50%; transform: translateX(-50%);
+  z-index: 21; pointer-events: auto;
+  display: flex; align-items: center; gap: 10px;
+  min-width: 220px; max-width: min(96%, 430px);
+  padding: 6px 12px 7px; text-align: center;
+  border: 7px solid transparent;
+  border-image: var(--ui-panel-riveted) 7 fill / 7px stretch;
+  image-rendering: pixelated;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.45), 0 0 24px rgba(255, 190, 70, 0.22);
+  font-family: var(--font-ui); font-size: 13px; font-weight: 700; line-height: 1.25; color: #ffe9c2;
+  text-shadow: 0 1px 0 #000;
+}
+.tutorial-hint.hidden { display: none; }
+.tutorial-hint .tutorial-text { flex: 1 1 auto; }
+.tutorial-skip {
+  flex: 0 0 auto; cursor: pointer;
+  padding: 3px 8px; border-radius: 4px;
+  border: 1px solid #6a5a4a; background: #241c26; color: #e9dcc0;
+  font-family: var(--font-ui); font-size: 11px; font-weight: 600;
+}
+.tutorial-skip:hover { background: #35283a; }
+.tutorial-skip:focus-visible { outline: 2px solid #ffe2a6; outline-offset: 2px; }
+
+/* ===== P0.2: дельта сводки «было → стало» (1,5 с) ===== */
+.stat-row b { flex: 0 0 auto; white-space: nowrap; }
+.stat-delta {
+  margin-left: auto; flex: 0 0 auto; font-family: var(--font-pixel); font-size: 9px; line-height: 1.1;
+  letter-spacing: 0.2px; color: #ffd166; white-space: nowrap;
+  text-shadow: 0 1px 0 #000;
+}
+.stat-delta:empty { display: none; }
+.stat-delta.stat-delta-on { animation: deltaPop 0.22s ease-out; }
+.stat-row.has-delta .tip-src em { color: #b9a37a; }
+.stat-row.has-delta { gap: 6px; }
+@keyframes deltaPop {
+  0% { transform: scale(0.82); opacity: 0.2; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stat-delta.stat-delta-on { animation: none; }
+}
+
+/* ===== P0.3: обещание первого трофея в пустом рюкзаке и подписи на карте ===== */
+.inv-promise {
+  margin-top: 6px; padding: 5px 8px; border-radius: 4px;
+  background: rgba(255, 209, 102, 0.08); border: 1px solid rgba(255, 209, 102, 0.35);
+  font-family: var(--font-ui); font-size: 11px; line-height: 1.35; color: #ffe2a6;
+}
+.map-node .node-label, .map-node .node-promise {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  top: calc(100% + 3px);
+  white-space: nowrap; pointer-events: none;
+  font-family: var(--font-ui); font-size: 11px; font-weight: 700; line-height: 1.2;
+  padding: 1px 6px; border-radius: 3px;
+  background: rgba(18, 14, 20, 0.86); text-shadow: 0 1px 0 #000;
+}
+.map-node .node-label { color: #e6c6ff; border: 1px solid rgba(176, 106, 255, 0.55); }
+/* Босс стоит в самом верху карты — его подпись уходит НАД узлом, чтобы не закрывать путь */
+.map-node.type-boss .node-label { top: auto; bottom: calc(100% + 3px); }
+.map-node .node-promise { color: #ffe2a6; border: 1px solid rgba(255, 209, 102, 0.5); }
+.map-node.type-boss .node-ico {
+  filter: drop-shadow(0 0 8px rgba(255, 209, 102, 0.85)) drop-shadow(0 0 2px rgba(255, 230, 160, 0.9));
+}
+/* Силуэт короны босса (P1.3): векторный символ вместо эмодзи */
+.map-node .node-crown { display: flex; align-items: center; justify-content: center; font-size: 26px; }
+.map-node .node-crown .ico { width: 26px; height: 26px; }
+/* Итоги: фактические остатки врага и сохранность колоды (P1.3) */
+.result-enemy { margin: -4px 0 0; font-size: 12px; line-height: 1.45; color: #ecd9b6; }
+.result-deck { font-size: 12px; line-height: 1.45; color: #9fe3a8; }
+.result-deck:empty, .result-enemy:empty { display: none; }
+
+/* ===== P2: «Летопись» в окне колоды и цель/рамка на итогах ===== */
+.deck-tabs { display: flex; gap: 6px; flex: 0 0 auto; }
+.deck-tab {
+  padding: 4px 12px; border-radius: 4px 4px 0 0; cursor: pointer;
+  border: 2px solid #5a4a3a; border-bottom: none; background: #2a2230; color: #c9b592;
+  font-family: var(--font-ui); font-size: 12px; font-weight: 700;
+}
+.deck-tab.active { background: #4a3b2c; color: #ffe2a6; box-shadow: inset 0 2px 0 rgba(255, 226, 166, 0.25); }
+.deck-tab:focus-visible { outline: 2px solid #ffe2a6; outline-offset: 2px; }
+.deck-grid.hidden, .lore-panel.hidden { display: none; }
+.lore-panel { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.lore-mark {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 6px 10px; border-radius: 4px; border: 1px solid #5a4a3a; background: #241c28;
+}
+.lore-mark.lore-open { border-color: #c9a24a; background: #32281f; }
+.lore-mark.lore-locked { filter: saturate(0.6) brightness(0.9); }
+.lore-ico { font-size: 20px; line-height: 1; text-align: center; }
+.lore-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lore-body b { font-family: var(--font-ui); font-size: 12px; color: #ffe2a6; }
+.lore-body span { font-family: var(--font-ui); font-size: 11px; line-height: 1.3; color: #cdbfa5; }
+.lore-state { font-family: var(--font-ui); font-size: 11px; font-weight: 700; color: #b9ad95; white-space: nowrap; }
+.lore-mark.lore-open .lore-state { color: #9fe3a8; }
+.lore-note, .lore-count { font-family: var(--font-ui); font-size: 11px; line-height: 1.35; color: #b9ad95; }
+.lore-count b { color: #ffd166; }
+.result-goal { font-size: 12px; line-height: 1.45; color: #ffe2a6; }
+.result-goal:empty { display: none; }
+.result-frame {
+  padding: 6px 10px; border-radius: 4px; text-align: center;
+  background: linear-gradient(180deg, rgba(255, 209, 102, 0.18), rgba(255, 209, 102, 0.06));
+  border: 2px solid #ffc24d; color: #ffe9c2;
+  font-family: var(--font-ui); font-size: 12px; font-weight: 700;
+  box-shadow: 0 0 16px rgba(255, 194, 77, 0.35);
+}
+.result-frame.hidden { display: none; }
+/* Памятная рамка рекорда: золотой контур итоговой карточки после трёх отметок */
+#resultOverlay.record-frame .result-card {
+  box-shadow: 0 0 0 3px #ffc24d, 0 0 28px rgba(255, 194, 77, 0.55), 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+.draft-card .draft-extra {
+  grid-area: extra; align-self: start; margin-top: 1px;
+  font-family: var(--font-ui); font-size: 11px; line-height: 1.3; color: #ffd166;
 }

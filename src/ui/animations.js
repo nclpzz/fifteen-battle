@@ -1042,8 +1042,16 @@ const BOOST_HOP_MS = 85;     // прыжок орба на одно звено
 const BOOST_DELAY_MS = 170;  // старт — когда скользящая плитка приземлилась
 const BOOST_GOLD = ['#ffd166', '#ffb030', '#fff0b8'];
 
-let boostPrev = null; // активная зарядка: { tl, els } — новая сбивает старую
+let boostPrev = null; // активная зарядка (GSAP): { tl, els } — новая сбивает старую
+// Таймеры CSS-пути (без GSAP): их тоже обязательно отменять при новой цепочке и сбросе боя,
+// иначе прерванная цепочка доигрывала бы запоздалые звуки и «+N» (P1.4).
+let boostCssTimers = [];
+function clearBoostCssTimers() {
+  boostCssTimers.forEach(id => { try { clearTimeout(id); } catch (e) {} });
+  boostCssTimers = [];
+}
 function killBoostPrev() {
+  clearBoostCssTimers();
   if (!boostPrev) return;
   try { if (boostPrev.tl) boostPrev.tl.kill(); } catch (e) {}
   if (G) {
@@ -1259,12 +1267,13 @@ function popBoostNote(top) {
 function cssBoostCharge(board, opts) {
   const ctx = boostPath(board, opts);
   if (!ctx) return false;
+  killBoostPrev(); // новая цепочка сбивает прерванную: её таймеры и звуки отменяются
   const { kids, path } = ctx;
   const fx = deps.fx;
   path.forEach((idx, k) => {
     const el = kids[idx];
     const last = k === path.length - 1;
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       if (el && el.classList) restartClass(el, last ? 'boost-glow-top' : 'boost-glow', last ? 620 : 460);
       if (fx && typeof fx.burst === 'function') {
         const r = rectOf(el);
@@ -1279,13 +1288,15 @@ function cssBoostCharge(board, opts) {
             fl.textContent = '+' + (opts.total || 0) + (opts.amplified ? ' ×2' : '');
           }
           try { el.appendChild(fl); } catch (e) {}
-          setTimeout(() => { if (fl && typeof fl.remove === 'function') fl.remove(); }, 1100);
+          const flTimer = setTimeout(() => { if (fl && typeof fl.remove === 'function') fl.remove(); }, 1100);
+          boostCssTimers.push(flTimer);
         }
         if (opts.onDone) opts.onDone();
       } else if (opts.onHop) {
         opts.onHop(k);
       }
     }, BOOST_DELAY_MS + k * BOOST_HOP_MS);
+    boostCssTimers.push(timer);
   });
   return true;
 }

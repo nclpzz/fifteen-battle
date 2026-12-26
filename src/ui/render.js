@@ -1,15 +1,17 @@
-import { isAdjacent, makeTile, tileDef, isUpgradable } from '../game/board.js';
-import { inventoryDuration, goodGroup } from '../game/shop.js';
+import { isAdjacent, makeTile, tileDef, isUpgradable, draftPromiseFor } from '../game/board.js';
+import { inventoryDuration, goodGroup, firstShopSwapPromise } from '../game/shop.js';
 import { colBoost as gridBoost, colBoostInfo as gridBoostInfo, colCurse as gridCurse, effectivePower, tileBasePower, forecastTurn, compassDeltas } from '../game/combat.js';
+import { hintText as tutorialHintText } from '../game/tutorial.js';
 import { NODE_TYPES, availableNodes } from '../game/map.js';
 import {
   shopPrice, depthMarkup, smithPrice, rerollPrice, campfireHeal, CAMPFIRE_HEAL_RATIO, enemyRewardWithProgress,
   WARDEN_SHIELD_GAIN, WARDEN_SHIELD_CAP, ROBBER_STEAL, ROBBER_LOOT_BONUS,
-  HUNTER_MOVE_THRESHOLD, HUNTER_ATTACK_BONUS,
+  HUNTER_MOVE_THRESHOLD, HUNTER_ATTACK_BONUS, ECHO_BONUS_BY_NEIGHBOR, HP_PER_REWARD_GOLD,
 } from '../data/balance.js';
 import { RARITIES } from '../data/tiles.js';
 import { groupInfo } from '../data/shop-config.js';
 import { skillById } from '../data/skills.js';
+import { LORE_ORDER, LORE_MARKS, loreHas, loreCount, loreComplete, loreNextGoal } from '../game/lore.js';
 import {
   MAX_SKILL_SLOTS, skillSlots, skillStatus, skillDesc, skillBlockedText, isValidSkillTarget, readySkillIds,
   skillAcquireState, skillBlockedBuyText,
@@ -579,8 +581,43 @@ const PX_ART = {
       '........ooo.',
       '............',
       '............'
+    ] },
+  /* «Сундук» и «Травы» (P1.3): локальные пиксель-иконки 12×12 в общей рамке и масштабе оружия */
+  'tile-chest': { w: 12, h: 12,
+    pal: { o:'#2a1a0a', B:'#a06a2c', b:'#7a4a1c', k:'#f2b43a', K:'#fff0b8' },
+    rows: [
+      '............',
+      '.oooooooooo.',
+      'oBBBBBBBBBBo',
+      'oBbbbbbbbbBo',
+      'oBBBBkkBBBBo',
+      'oooooooooooo',
+      'oBbbbbbbbbBo',
+      'oBbkkkkkkbBo',
+      'oBbkkKkkkbBo',
+      'oBbkkkkkkbBo',
+      'oBBBBBBBBBBo',
+      '.oooooooooo.'
+    ] },
+  'tile-herb': { w: 12, h: 12,
+    pal: { g:'#1f5c2c', G:'#5fd46a', b:'#8a5c36' },
+    rows: [
+      '............',
+      '.......gg...',
+      '......gGGg..',
+      '.....gGGGGg.',
+      '....gGGGGGg.',
+      '.....gGGGg..',
+      '..gg..gGg...',
+      '.gGGg.gGg...',
+      'gGGGGggGg...',
+      '.gGGGgGg....',
+      '..gg.gGg....',
+      '.....gb.....'
     ] }
 };
+/* Есть ли у плитки локальная пиксель-иконка (рисуется через tileGlyphHtml в общей рамке). */
+function tileHasPxArt(id) { return !!PX_ART['tile-' + id]; }
 
 /* Матрица символов -> SVG <symbol> (горизонтальные серии пикселей склеиваются в один path) */
 function pxBuildSymbol(id, def) {
@@ -765,6 +802,8 @@ function sfx(name, arg) {
   if (!renderContext.meta.sound) return;
   try {
     audio();
+    // arg.delay — сдвиг звука в секундах (акцент крита идёт вместе с появлением числа)
+    const critWhen = arg && typeof arg.delay === 'number' ? Math.max(0, arg.delay) : 0;
     switch (name) {
       case 'move': // глухой скрежет камня по камню
         noise(0.11, 0.09, 620, 180, 1.1, 'bandpass');
@@ -781,10 +820,12 @@ function sfx(name, arg) {
         bell(520, 0.18, 0.05);
         break;
       case 'crit':
-        noise(0.22, 0.2, 1400, 160, 0.6, 'lowpass');
-        tone(90, 0.24, 'sawtooth', 0.1, -40);
-        bell(880, 0.34, 0.09);
-        bell(1174, 0.26, 0.06, 0.05);
+        // Акцент крита синхронизируется с числом: DOM-флоатер (GSAP) раскрывается ~0.1 с,
+        // поэтому звук можно поставить на тот же момент; в CSS/canvas-пути задержки нет.
+        noise(0.22, 0.2, 1400, 160, 0.6, 'lowpass', critWhen);
+        tone(90, 0.24, 'sawtooth', 0.1, -40, critWhen);
+        bell(880, 0.34, 0.09, critWhen);
+        bell(1174, 0.26, 0.06, critWhen + 0.05);
         break;
       case 'miss':
         noise(0.18, 0.06, 400, 1400, 2, 'bandpass');
@@ -1089,11 +1130,11 @@ function floatText(text) {
 }
 function floater(panelId, text, cls) {
   const el = document.getElementById(panelId);
-  if (!el) return;
+  if (!el) return false;
   const st = FLOAT_STYLE[cls] || FLOAT_STYLE['fl-dmg'];
   const label = floatText(text);
   /* GSAP-путь: DOM-флоатер — чётче канваса, со своей вспышкой частиц/тряской */
-  if (floatNumber(panelId, label, cls)) return;
+  if (floatNumber(panelId, label, cls)) return true; // true — число рисует DOM-флоатер
   const r = el.getBoundingClientRect();
   const x = r.left + r.width * (0.35 + Math.random() * 0.3);
   const y = r.top + r.height * 0.32;
@@ -1102,6 +1143,7 @@ function floater(panelId, text, cls) {
   const num = parseInt(label.replace(/[^0-9]/g, ''), 10) || 0;
   if (cls === 'fl-crit') shakeScreen(2);
   else if ((cls === 'fl-dmg' || cls === 'fl-poison') && num >= 8) shakeScreen(1);
+  return false;
 }
 let shakeTimer = null;
 function shakeScreen(power) {
@@ -1161,6 +1203,132 @@ function plural(n, one, few, many) {
   return many;
 }
 function turnsWord(n) { return plural(n, 'ход', 'хода', 'ходов'); }
+
+/* ===== Дельта сводки: «было → стало» на 1,5 с после успешного действия (P0.2) =====
+   Сравниваются только строки урона, лечения, блока и входящего урона — тем же смыслом
+   величин и той же точностью, что и сама сводка (formatExpectedMetric / formatForecastNumber).
+   Новый результат вытесняет предыдущий; старый таймер не стирает новый (токен). */
+const DELTA_MS = 1500;
+const DELTA_ROWS = [
+  { id: 'deltaDmg', rowId: 'rowDmg', value: f => f.totals.damage.expected, fmt: v => formatExpectedMetric({ expected: v }) },
+  { id: 'deltaHeal', rowId: 'rowHeal', value: f => f.totals.heal, fmt: formatForecastNumber },
+  { id: 'deltaBlock', rowId: 'rowBlock', value: f => f.totals.block, fmt: formatForecastNumber },
+  { id: 'deltaIncoming', rowId: 'rowIncoming', value: f => f.totals.incomingLoss, fmt: formatForecastNumber },
+];
+const deltaState = { token: 0, timer: null };
+let lastForecastDelta = null; // последний показанный результат (для тестов и отладки)
+
+function round10(v) { return Math.round((Number(v) || 0) * 10) / 10; } // округление до десятых (для справок)
+
+// Лечение реально ограничено полным HP: лечащая плитка в верхнем ряду есть, но запас HP = 0.
+function healCappedByFullHp(forecast) {
+  if (!forecast || !Array.isArray(forecast.tiles)) return false;
+  return forecast.tiles.some(tf => {
+    const top = tf.tile;
+    if (!top || (top.type !== 'heal' && top.type !== 'cleanse')) return false;
+    const h = tf.heal;
+    return !!h && h.effective > 1e-9 && h.actual <= 1e-9;
+  });
+}
+
+function clearForecastDelta() {
+  deltaState.token += 1;
+  if (deltaState.timer !== null) {
+    clearTimeout(deltaState.timer);
+    deltaState.timer = null;
+  }
+  lastForecastDelta = null;
+  DELTA_ROWS.forEach(row => {
+    const el = document.getElementById(row.id);
+    if (el) {
+      el.textContent = '';
+      if (el.classList) el.classList.remove('stat-delta-on');
+    }
+    const rowEl = document.getElementById(row.rowId);
+    if (rowEl && rowEl.classList) rowEl.classList.remove('has-delta');
+  });
+}
+
+function showForecastDelta(before, after) {
+  if (!before || !after) return;
+  clearForecastDelta(); // новый результат вытесняет предыдущий
+  const token = deltaState.token;
+  const shown = {};
+  DELTA_ROWS.forEach(row => {
+    const el = document.getElementById(row.id);
+    const rowEl = document.getElementById(row.rowId);
+    const prev = row.value(before);
+    const next = row.value(after);
+    const prevText = row.fmt(prev);
+    const nextText = row.fmt(next);
+    let text = '';
+    // Сравниваем именно то, что видит игрок (отформатированные значения): если округление
+    // совпало, «10.4 → 10.4» не показываем.
+    if (prevText !== nextText) {
+      text = `${prevText} → ${nextText}`;
+    } else if (row.id === 'deltaHeal' && healCappedByFullHp(after)) {
+      text = 'HP полны'; // лечение не изменилось, потому что здоровье уже полное
+    } else if (row.id === 'deltaHeal' && healCappedByFullHp(before) && next <= 1e-9) {
+      text = 'HP полны';
+    }
+    if (el) {
+      el.textContent = text;
+      if (el.classList) el.classList.toggle('stat-delta-on', !!text);
+    }
+    if (rowEl && rowEl.classList) rowEl.classList.toggle('has-delta', !!text);
+    if (text) shown[row.id] = text;
+  });
+  lastForecastDelta = shown;
+  if (!Object.keys(shown).length) return;
+  deltaState.timer = setTimeout(() => {
+    if (deltaState.token === token) clearForecastDelta(); // старый таймер не стирает новый
+  }, DELTA_MS);
+}
+
+// Показать дельту сводки «вручную» (тесты/отладка) — без игрового действия.
+function forecastDeltaSnapshot() { return lastForecastDelta ? { ...lastForecastDelta } : null; }
+
+/* ===== Плашка обучения (P0.1): подсказка первого хода и её результат ===== */
+function renderTutorial() {
+  const el = document.getElementById('tutorialHint');
+  if (!el) return;
+  const { state } = renderContext;
+  const boardEl = document.getElementById('board');
+  const frameEl = boardEl && boardEl.parentElement ? boardEl.parentElement : null;
+  const tut = state && state.tutorial;
+  if (!tut || !state || state.phase !== 'battle' || state.gameOver || modalOpen()) {
+    el.classList.add('hidden');
+    if (frameEl && frameEl.classList) frameEl.classList.remove('has-tutorial');
+    return;
+  }
+  let text = '';
+  let skipBtn = '';
+  if (!tut.resolved && tut.hint) {
+    text = svgify(tutorialHintText(tut.hint));
+    skipBtn = `<button type="button" id="tutorialSkip" class="tutorial-skip" title="Больше не показывать подсказку">Пропустить</button>`;
+  } else if (tut.resolved === 'done' && tut.result) {
+    text = svgify(tut.result);
+  }
+  if (!text) {
+    el.classList.add('hidden');
+    if (frameEl && frameEl.classList) frameEl.classList.remove('has-tutorial');
+    return;
+  }
+  el.innerHTML = `<span class="tutorial-text">💡 ${text}</span>${skipBtn}`;
+  el.classList.remove('hidden');
+  // Пока плашка обучения на месте счётчиков хода, строка счётчиков временно скрыта:
+  // плашка занимает её место и ничего не перекрывает (высота сцены не меняется).
+  if (frameEl && frameEl.classList) frameEl.classList.add('has-tutorial');
+  const btn = document.getElementById('tutorialSkip');
+  if (btn && skipBtn) {
+    btn.onclick = ev => {
+      if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+      if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+      if (typeof renderContext.onTutorialSkip === 'function') renderContext.onTutorialSkip();
+    };
+  }
+}
+
 
 // Разбор прогноза хода: верхний ряд, тик яда, атака врага и статусы.
 function previewTipHtml() {
@@ -1584,11 +1752,15 @@ function render() {
       if (tile.id === 'chaos' && row === 0) powerTxt = '?';
       if (tile.id === 'xbow' && row === 0) powerTxt = powerTxt + '×2';
 
-      // Лицо плитки: спрайт из тайлсета, а для новых плиток — эмодзи или пиксель-иконка в каменной рамке
+      // Лицо плитки: спрайт из тайлсета, для новых плиток — эмодзи или пиксель-иконка в той же рамке.
+      // У плиток с локальной пиксель-иконкой (Капкан, Эхо, Сундук, Травы) подпись не нужна:
+      // они рисуются в общем масштабе оружия (P1.3).
       const spr = tileSpriteStyle(tile.id);
+      const pxArt = tileHasPxArt(tile.id);
       const face = spr
         ? `<span class="tile-art" style="${spr}"></span>`
-        : `<span class="tile-art tile-face-fallback"></span>${tileGlyphHtml(tile.id, tile)}<span class="tile-label">${tile.name}</span>`;
+        : `<span class="tile-art tile-face-fallback"></span>${tileGlyphHtml(tile.id, tile)}` +
+          (pxArt ? '' : `<span class="tile-label">${tile.name}</span>`);
       const powerHtml = (tile.type !== 'boost' && tile.type !== 'curse' && tile.type !== 'reflect' && tile.type !== 'stun' && tile.type !== 'amplify')
         ? `<div class="power p-${tile.type}">${powerTxt}</div>` : '';
       el.innerHTML = `${face}${powerHtml}${boostHtml}`;
@@ -1631,6 +1803,8 @@ function render() {
   });
   runSlideAnim(board);
   updateUI();
+  renderTutorial();
+  syncInventoryPromise();
 }
 
 /* Плавное скольжение плиток: 160 мс сдвиг, 200 мс обмен (обе плитки синхронно),
@@ -2062,6 +2236,35 @@ function invSlotIcon(it) {
   return `<span class="inv-em">${grp ? grp.icon : '🎒'}</span>`;
 }
 
+/* Обещание первого трофея в пустом рюкзаке первого боя (P0.3): строка собирается из
+   ДЕЙСТВУЮЩИХ гарантий драфта (draftPromiseFor) — без RNG и без генерации предложений.
+   В последующих боях и вне боя обещания нет. */
+function firstTrophyPromise() {
+  const { state, run } = renderContext;
+  if (!state || !run || state.phase !== 'battle' || state.gameOver) return null;
+  if (run.wins !== 0) return null; // только первый бой забега
+  if (!Array.isArray(run.deck) || run.deck.length !== 15) return null;
+  const act = (run.map && run.map.act) || 1;
+  const promise = draftPromiseFor({ deckIds: run.deck, source: 'battle', act, wins: run.wins + 1 });
+  const parts = ['За победу — трофей: 3 плитки на выбор'];
+  if (promise.minRarity) {
+    const r = RARITIES[promise.minRarity];
+    parts.push(`минимум одна ${r ? r.name.toLowerCase() : promise.minRarity}`);
+  }
+  if (promise.echo) parts.push('плюс «Эхо» в первом трофее');
+  return parts.join(', ') + '.';
+}
+
+let invPromiseShown = '';
+// Подсказка в пустом рюкзаке зависит от боя и фазы: обновляем её при отрисовке боя.
+function syncInventoryPromise() {
+  const { meta } = renderContext;
+  if (!meta || !Array.isArray(meta.inventory) || meta.inventory.length) return;
+  const text = firstTrophyPromise() || '';
+  if (text === invPromiseShown) return;
+  renderInventory();
+}
+
 function renderInventory(highlightLast) {
   const { meta } = renderContext;
   const list = document.getElementById('invList');
@@ -2070,9 +2273,13 @@ function renderInventory(highlightLast) {
     // Пустой рюкзак — сетка пунктирных слотов-заглушек (как у навыков): видно,
     // куда встанут покупки, и правая колонка не выглядит пустой (как в макете).
     const slots = Array.from({ length: 8 }, () => '<div class="inv-slot inv-slot-empty"></div>').join('');
-    list.innerHTML = `<div class="inv-grid">${slots}</div><div class="inv-empty">Покупки из лавки появятся здесь</div>`;
+    const promise = firstTrophyPromise();
+    invPromiseShown = promise || '';
+    list.innerHTML = `<div class="inv-grid">${slots}</div><div class="inv-empty">Покупки из лавки появятся здесь</div>` +
+      (promise ? `<div class="inv-promise">${svgify(promise)}</div>` : '');
     return;
   }
+  invPromiseShown = '';
   const lastIndex = meta.inventory.length - 1;
   list.innerHTML = meta.inventory.map((it, i) => {
     const count = it.count > 1 ? ` ×${it.count}` : '';
@@ -2146,6 +2353,32 @@ function renderResult(mode = 'run') {
   setText('resultLives', campaignOver
     ? 'Жизни закончились — game over: всё с начала. Новая кампания вернёт 3 жизни.'
     : `Потеряна жизнь: осталось ${campaign.lives} из ${campaign.maxLives}. Бой с ${state && state.enemy ? state.enemy.name : 'врагом'} начнётся заново — предметы и колода при тебе, со счёта снято 30% золота.`);
+  // Фактические остатки (P1.3): HP и щит врага, причина поражения уже в resultReason.
+  const enemyNow = state && state.enemy ? state.enemy : null;
+  const enemyHp = state ? Math.max(0, state.enemyHp || 0) : 0;
+  const enemyMax = state && state.enemyMaxHp ? state.enemyMaxHp : (enemyNow ? enemyNow.hp : 0);
+  const shieldLeft = state ? Math.max(0, state.enemyShield || 0) : 0;
+  const enemyBits = [];
+  if (enemyNow) {
+    enemyBits.push(`Враг: ${enemyNow.icon || ''} ${enemyNow.name}`);
+    enemyBits.push(`осталось ${enemyHp}/${enemyMax} HP`);
+    if (shieldLeft > 0) enemyBits.push(`щит ${shieldLeft}`);
+  }
+  setText('resultEnemy', enemyBits.join(' · '));
+  // Сохранность колоды показываем ТОЛЬКО когда повтор доступен (жизни ещё есть)
+  setText('resultDeck', !campaignOver
+    ? `Колода сохранена: ${(run.deck || []).length} плиток, заточки и предметы при тебе — бой начнётся с ними.`
+    : '');
+  // «Летопись» (P2.2): одна ещё не выполненная цель (приоритет — доступной по колоде),
+  // после трёх отметок — памятная рамка рекорда. Только текст/классы: ни RNG, ни сил, ни золота.
+  const lore = renderContext.lore;
+  const goal = loreNextGoal(lore, run.deck || []);
+  setText('resultGoal', goal ? goal.goal : '');
+  const doneAll = loreComplete(lore);
+  const frame = document.getElementById('resultFrame');
+  if (frame && frame.classList) frame.classList.toggle('hidden', !doneAll);
+  const overlayEl = document.getElementById('resultOverlay');
+  if (overlayEl && overlayEl.classList) overlayEl.classList.toggle('record-frame', doneAll);
 
   const overlay = document.getElementById('resultOverlay');
   if (overlay) overlay.classList.remove('hidden');
@@ -2163,6 +2396,13 @@ function hideResult() {
   if (overlay) overlay.classList.add('hidden');
   const app = document.getElementById('app');
   if (app) app.inert = false;
+}
+
+/* Подсказка золота (P0.3): бонус к награде за оставшиеся HP — по действующему правилу
+   hpRewardBonus (floor(HP / HP_PER_REWARD_GOLD)). Текст ставится один раз при загрузке. */
+const goldChip = document.getElementById('goldChip');
+if (goldChip) {
+  goldChip.title = `Золото. За победу: +1 🪙 за каждые ${HP_PER_REWARD_GOLD} оставшихся HP (полные десятки)`;
 }
 
 const soundBtn = document.getElementById('soundBtn');
@@ -2228,7 +2468,7 @@ function bindTileMiniClicks(container, handler) {
 
 /* Карта акта: узлы и пути (SVG-линии + HTML-кнопки узлов) */
 function renderMap() {
-  const { run } = renderContext;
+  const { run, meta } = renderContext;
   const map = run.map;
   const ov = document.getElementById('mapOverlay');
   const canvas = document.getElementById('mapCanvas');
@@ -2246,16 +2486,29 @@ function renderMap() {
   }).map(({ a, b, cls }) =>
     `<line class="${cls}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" vector-effect="non-scaling-stroke"/>`).join('');
 
+  // Ранняя гарантия «Обмена»: подпись только на ДОСТУПНОМ узле первой лавки (P0.3).
+  const swapPromise = firstShopSwapPromise({ meta, run });
   const nodesHtml = map.nodes.map(n => {
     const t = NODE_TYPES[n.type] || { icon: '•', name: n.type, hint: '' };
     const isAvail = avail.includes(n.id);
+    const isBoss = n.type === 'boss';
     const cls = [
       'map-node',
       `type-${n.type}`,
       isAvail ? 'avail' : (n.visited ? (n.id === map.currentId ? 'current' : 'done') : 'locked'),
     ].join(' ');
-    return `<button type="button" class="${cls}" style="left:${n.x}%;top:${n.y}%" data-id="${n.id}" aria-label="${t.name}: ${t.hint}" title="${t.name}: ${t.hint}" ${isAvail ? '' : 'disabled'}>
-      <span class="node-ico">${t.icon}</span>
+    // Босс подписан номером акта; силуэт короны выделен (P1.3). Пути и легенда не закрываются.
+    const label = isBoss ? `Босс · Акт ${map.act}: ${t.hint}` : `${t.name}: ${t.hint}`;
+    const bossTag = isBoss ? `<span class="node-label">Босс · Акт ${map.act}</span>` : '';
+    const promiseTag = n.type === 'shop' && isAvail && swapPromise
+      ? `<span class="node-promise">${ico('swap')} ${swapPromise.name.replace(/^[^\p{L}]+/u, '')} · ${swapPromise.price} 🪙 · ` +
+        `${swapPromise.enough ? 'Хватает' : `не хватает ${swapPromise.missing}`}</span>`
+      : '';
+    // У босса — векторный силуэт короны (символ #ic-crown), а не эмодзи: читается на любом шрифте
+    const iconHtml = isBoss ? `<span class="node-ico node-crown">${ico('crown')}</span>` : `<span class="node-ico">${t.icon}</span>`;
+    return `<button type="button" class="${cls}" style="left:${n.x}%;top:${n.y}%" data-id="${n.id}" aria-label="${label}" title="${label}" ${isAvail ? '' : 'disabled'}>
+      ${iconHtml}
+      ${bossTag}${promiseTag}
       ${n.visited && n.id !== map.currentId ? '<span class="node-check">✓</span>' : ''}
     </button>`;
   }).join('');
@@ -2303,11 +2556,16 @@ function renderDraft() {
     const def = tileDef(id);
     const rarity = RARITIES[t.rarity] || RARITIES.common;
     const copies = (run.deck || []).filter(x => x === id).length;
+    // «Эхо»: пример с двумя боевыми соседями и фактический бонус из правил (P0.3).
+    const echoNote = id === 'echo'
+      ? `<span class="draft-extra">Два бойца по бокам: меч · Эхо · меч → +${ECHO_BONUS_BY_NEIGHBOR * 2} к силе</span>`
+      : '';
     return `<button type="button" class="draft-card rarity-${t.rarity}" data-idx="${idx}" data-rarity="${t.rarity}">
       <span class="draft-face">${tileGlyphHtml(id, def)}</span>
       <span class="draft-name">${def.name}<span class="draft-rarity rarity-${t.rarity}">${rarity.name}</span></span>
       <span class="draft-stat p-${t.type}">${tileStatText(t)}</span>
       <span class="draft-desc">${def.desc}</span>
+      ${echoNote}
       <span class="draft-copies">${copies ? `в колоде: ${copies} — станет ${copies + 1}` : 'в колоде пока нет'}</span>
     </button>`;
   }).join('');
@@ -2384,12 +2642,32 @@ function renderCampfire() {
   ov.classList.remove('hidden');
 }
 
-/* Просмотр колоды (кнопка «Колода» в шапке) */
-function renderDeckView() {
+/* Просмотр колоды (кнопка «Колода» в шапке) и вкладка «Летопись» (P2.1).
+   tab = 'deck' | 'lore'; вкладки переключаются кнопками в самом окне. */
+let deckTab = 'deck';
+function lorePanelHtml() {
+  const lore = renderContext.lore;
+  const rows = LORE_ORDER.map(id => {
+    const mark = LORE_MARKS[id];
+    const has = loreHas(lore, id);
+    return `<div class="lore-mark ${has ? 'lore-open' : 'lore-locked'}" data-lore="${id}">` +
+      `<span class="lore-ico">${mark.icon}</span>` +
+      `<span class="lore-body"><b>${mark.name}</b><span>${mark.desc}</span></span>` +
+      `<span class="lore-state">${has ? '✅ открыто' : '— не открыто'}</span></div>`;
+  }).join('');
+  const done = loreCount(lore);
+  const tail = loreComplete(lore)
+    ? '<div class="lore-note">Все три приёма открыты — на экране итогов вас ждёт памятная рамка рекорда.</div>'
+    : '<div class="lore-note">Отметки открываются только за реально исполненные приёмы: прогноз и отмена их не засчитывают.</div>';
+  return rows + tail + `<div class="lore-count">Открыто: <b>${done}</b> из ${LORE_ORDER.length}</div>`;
+}
+
+function renderDeckView(tab = deckTab) {
   const { run } = renderContext;
   const ov = document.getElementById('deckOverlay');
   const box = document.getElementById('deckTiles');
   if (!ov || !box) return;
+  deckTab = tab === 'lore' ? 'lore' : 'deck';
   // Меню кампании — решение с подтверждением, колода — справочник: одно окно не должно
   // прятаться под другим (иначе Escape закрывал «не то» окно).
   const camp = document.getElementById('campaignOverlay');
@@ -2403,9 +2681,36 @@ function renderDeckView() {
   });
   const ups = Array.isArray(run.deckUps) ? run.deckUps : [];
   const trainedCount = ups.reduce((s, n) => s + (n || 0), 0);
-  document.getElementById('deckMeta').innerHTML =
-    `Трофеев влито: <b>${run.draftsTaken || 0}</b> · заточек копий: <b>${trainedCount}</b>` +
-    (trainedCount ? ' · каждая копия качается отдельно' : '');
+  const tabDeck = document.getElementById('deckTabDeck');
+  const tabLore = document.getElementById('deckTabLore');
+  if (tabDeck && tabDeck.classList) {
+    tabDeck.classList.toggle('active', deckTab === 'deck');
+    tabDeck.setAttribute('aria-selected', deckTab === 'deck' ? 'true' : 'false');
+  }
+  if (tabLore && tabLore.classList) {
+    tabLore.classList.toggle('active', deckTab === 'lore');
+    tabLore.setAttribute('aria-selected', deckTab === 'lore' ? 'true' : 'false');
+  }
+  const loreBox = document.getElementById('lorePanel');
+  const metaEl = document.getElementById('deckMeta');
+  if (deckTab === 'lore') {
+    box.innerHTML = '';
+    if (box.classList) box.classList.add('hidden');
+    if (loreBox) {
+      loreBox.innerHTML = lorePanelHtml();
+      loreBox.classList.remove('hidden');
+    }
+    if (metaEl) metaEl.innerHTML = `Разовые отметки за реальные приёмы · открыто <b>${loreCount(renderContext.lore)}</b> из ${LORE_ORDER.length}`;
+    ov.classList.remove('hidden');
+    return;
+  }
+  if (loreBox) loreBox.classList.add('hidden');
+  if (box.classList) box.classList.remove('hidden');
+  if (metaEl) {
+    metaEl.innerHTML =
+      `Трофеев влито: <b>${run.draftsTaken || 0}</b> · заточек копий: <b>${trainedCount}</b>` +
+      (trainedCount ? ' · каждая копия качается отдельно' : '');
+  }
   box.innerHTML = sorted.map(({ id, i }) => tileMini(id, ctx, '', { plus: deckUpsAt(run, i), up: deckUpsAt(run, i) })).join('');
   ov.classList.remove('hidden');
 }
@@ -2441,16 +2746,32 @@ function hideCampaignMenu() {
   if (btn && btn.classList) btn.classList.remove('armed');
 }
 
+/* Окно «Продолжить» (P1.1): показывается при повторном открытии с валидным снимком партии.
+   Текст — краткая сводка снимка (акт, бой, ход, фаза), выбор за игроком. */
+function renderContinueMenu(summary) {
+  const ov = document.getElementById('continueOverlay');
+  if (!ov) return;
+  const info = document.getElementById('continueInfo');
+  if (info) info.textContent = summary || '';
+  ov.classList.remove('hidden');
+  hideTileTip(); hideInvTip(); hidePreviewTip(); hideSkillTip();
+}
+
+function hideContinueMenu() {
+  const el = document.getElementById('continueOverlay');
+  if (el) el.classList.add('hidden');
+}
+
 /* Скрыть все оверлеи саги */
 function hideOverlays() {
-  ['mapOverlay', 'draftOverlay', 'pickOverlay', 'campfireOverlay', 'deckOverlay', 'campaignOverlay'].forEach(id => {
+  ['mapOverlay', 'draftOverlay', 'pickOverlay', 'campfireOverlay', 'deckOverlay', 'campaignOverlay', 'continueOverlay'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });
 }
 
 function hideOtherOverlays(exceptId) {
-  ['mapOverlay', 'draftOverlay', 'pickOverlay', 'campfireOverlay', 'deckOverlay', 'campaignOverlay', 'shopOverlay'].forEach(id => {
+  ['mapOverlay', 'draftOverlay', 'pickOverlay', 'campfireOverlay', 'deckOverlay', 'campaignOverlay', 'shopOverlay', 'continueOverlay'].forEach(id => {
     if (id === exceptId) return;
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
@@ -2464,6 +2785,8 @@ export {
   renderResult, renderShop, renderSoundBtn, setBoardFocus, sfx, showPreviewTip, shakeBoard, totalsRow, updateUI,
   renderMap, renderDraft, renderPick, renderCampfire, renderDeckView, hideOverlays,
   renderCampaignMenu, hideCampaignMenu,
+  renderContinueMenu, hideContinueMenu,
+  renderTutorial, showForecastDelta, clearForecastDelta, forecastDeltaSnapshot,
   heroStrikeAnim, enemyAttackAnim, enemyHitAnim, enemyBlockAnim, enemyDodgeAnim, enemyStunnedAnim,
   enemyMissAnim, reflectAnim, playerHitAnim, playerBlockAnim, playerBuffAnim, resetAnimations,
   skillCastAnim, enemyDeathAnim, heroDeathAnim, victoryBurst, boostChargeAnim,

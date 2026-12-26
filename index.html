@@ -268,7 +268,7 @@
   <header class="hud">
     <div class="hud-side left">
       <div class="hud-chip" title="Лучший забег: врагов убито за одну кампанию (3 жизни)"><svg class="ico"><use href="#ic-trophy"/></svg><span>Рекорд</span><b id="recordText">0</b></div>
-      <div class="hud-chip" title="Золото"><svg class="ico"><use href="#ic-coin"/></svg><span>Золото</span><b id="goldText">0</b></div>
+      <div class="hud-chip" id="goldChip" title="Золото"><svg class="ico"><use href="#ic-coin"/></svg><span>Золото</span><b id="goldText">0</b></div>
       <button id="campaignBtn" class="hud-chip campaign-chip" type="button" title="Кампания: жизни, рекорд и новая кампания"><svg class="ico"><use href="#ic-heart"/></svg><span>Жизни</span><b id="livesText">3</b></button>
     </div>
     <div class="logo" aria-label="Fifteen battle">
@@ -304,18 +304,22 @@
       <div class="summary-title"><svg class="ico"><use href="#ic-flame"/></svg>Сводка хода <span class="summary-hint">кликни по строке — покажу разбор</span></div>
       <div class="stat-row preview tip-row" id="rowDmg">
         <span class="tip-src"><svg class="ico"><use href="#ic-sword"/></svg>Урон<em>в этом ходу</em></span>
+        <span class="stat-delta" id="deltaDmg"></span>
         <b id="previewDmg">0</b>
       </div>
       <div class="stat-row preview tip-row" id="rowHeal">
         <span class="tip-src"><svg class="ico"><use href="#ic-heal"/></svg>Лечение<em>в этом ходу</em></span>
+        <span class="stat-delta" id="deltaHeal"></span>
         <b id="previewHeal">0</b>
       </div>
       <div class="stat-row tip-row" id="rowBlock">
         <span class="tip-src"><svg class="ico"><use href="#ic-shield"/></svg>Блок<em>в этом ходу</em></span>
+        <span class="stat-delta" id="deltaBlock"></span>
         <b id="previewBlock">0</b>
       </div>
       <div class="stat-row tip-row" id="rowIncoming">
         <span class="tip-src"><svg class="ico"><use href="#ic-blood"/></svg>Входящий урон<em>если завершить ход</em></span>
+        <span class="stat-delta" id="deltaIncoming"></span>
         <b id="previewIncoming">0</b>
       </div>
     </div>
@@ -331,8 +335,20 @@
         <div class="rune-row bottom" aria-hidden="true"></div>
         <div class="rune-col left" aria-hidden="true"></div>
         <div class="rune-col right" aria-hidden="true"></div>
+        <!-- Подпись действующего ряда на раме (P0.1): абсолютная плашка, высоту сцены не меняет -->
+        <div class="board-row-label" aria-hidden="true">Залп →</div>
         <div class="board" id="board"></div>
+        <div id="tutorialHint" class="tutorial-hint hidden" role="status"></div>
         <div id="calcBanner" class="hidden"></div>
+
+        <!-- ===== Продолжить сохранённую партию (P1.1) ===== -->
+        <div id="continueOverlay" class="saga-overlay hidden">
+          <h3>⏳ Партия сохранена</h3>
+          <div class="saga-hint" id="continueInfo"></div>
+          <div class="saga-hint">Вернись к своему забегу или начни новую игру — прошлая партия тогда заменится.</div>
+          <button id="continueBtn" class="btn-stone" type="button">▶ Продолжить</button>
+          <button id="newRunBtn" class="btn-stone" type="button">✨ Новая игра</button>
+        </div>
 
         <!-- ===== Карта забега ===== -->
         <div id="mapOverlay" class="saga-overlay hidden">
@@ -391,11 +407,16 @@
           <button id="campaignClose" class="btn-stone" type="button">✖ Закрыть</button>
         </div>
 
-        <!-- ===== Просмотр колоды ===== -->
+        <!-- ===== Просмотр колоды и «Летопись» (P2.1) ===== -->
         <div id="deckOverlay" class="saga-overlay hidden">
           <h3>🃏 Твоя колода <span class="deck-count">15 плиток</span></h3>
+          <div class="deck-tabs" role="tablist">
+            <button id="deckTabDeck" class="deck-tab active" type="button" role="tab" aria-selected="true">Колода</button>
+            <button id="deckTabLore" class="deck-tab" type="button" role="tab" aria-selected="false">Летопись</button>
+          </div>
           <div class="saga-hint" id="deckMeta"></div>
           <div id="deckTiles" class="deck-grid"></div>
+          <div id="lorePanel" class="lore-panel hidden"></div>
           <button id="deckClose" class="btn-stone" type="button">✖ Закрыть</button>
         </div>
 
@@ -471,6 +492,10 @@
     <div class="result-kicker" id="resultKicker"><svg class="ico" aria-hidden="true"><use href="#ic-skull"/></svg>Забег окончен</div>
     <h2 id="resultTitle">Сводка забега</h2>
     <p id="resultReason" class="result-reason"></p>
+    <div class="result-enemy" id="resultEnemy"></div>
+    <div class="result-deck" id="resultDeck"></div>
+    <div class="result-goal" id="resultGoal"></div>
+    <div class="result-frame hidden" id="resultFrame">🏅 Все три приёма «Летописи» открыты — памятная рамка рекорда!</div>
     <div class="result-stats">
       <div class="result-stat"><span>Врагов убито</span><b id="resultWins">0</b></div>
       <div class="result-stat"><span>Ходов</span><b id="resultTurns">0</b></div>
@@ -486,11 +511,12 @@
 </div>
 
 <script type="module">
-  import { bindUI, init } from './src/game/state.js';
-  import { bindCheats } from './src/game/cheats.js';
+  import { bindUI, boot } from './src/game/state.js';
+  import { bindCheats, isDevMode } from './src/game/cheats.js';
   bindUI();
-  init();
-  bindCheats(); // отладочное меню «🧪 Читы» (левый верхний угол); чтобы отключить — убери эту строку
+  boot(); // загрузка страницы: валидный снимок → окно «Продолжить», иначе новый забег
+  // Меню «🧪 Читы» скрыто в обычном запуске: включить — ?dev=1 или #dev в адресе страницы.
+  if (isDevMode()) bindCheats();
 </script>
 </body>
 </html>

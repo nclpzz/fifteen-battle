@@ -12,7 +12,7 @@ import { shopPrice } from '../data/balance.js';
 import { SHOP_GOODS } from '../data/shop-items.js';
 import { SKILLS } from '../data/skills.js';
 import {
-  skillAcquireState, skillDesc, skillCharges, setSkillLevel, skillMaxLv, skillLevel,
+  skillAcquireState, skillDesc, skillCharges, setSkillLevel, skillMaxLv, skillLevel, firstFreeSkillSlot,
 } from './skills.js';
 
 // Товар-навык: первый уровень занимает первый свободный слот панели,
@@ -114,6 +114,17 @@ export function offerFromGood(good, meta) {
   return { ...good, lv: goodLevel(good, meta) };
 }
 
+// Восстановление записи прилавка из снимка партии (P1.1): товар берём ИЗ КАТАЛОГА по id
+// (функции apply/lvText не сериализуются), уровень покупки — сохранённый, чтобы цены
+// уже выданных предложений совпадали с моментом сохранения.
+export function restoreOffer(rec) {
+  if (!rec || !rec.id) return null;
+  const good = shopCatalog().find(g => g.id === rec.id);
+  if (!good) return null;
+  const lv = Number.isFinite(rec.lv) && rec.lv >= 1 ? Math.floor(rec.lv) : 1;
+  return { ...good, lv };
+}
+
 // Как долго действует эффект покупки (для рюкзака и карточки товара).
 export function inventoryDuration(good, lv = 1) {
   const group = groupInfo(goodGroup(good));
@@ -203,6 +214,27 @@ export function rollShopOffers({ meta = {}, random = Math.random, guaranteedSkil
 
   ensureCheapOffer(picked, catalog, meta, random, protectedIds);
   return sortOffers(picked.map(g => offerFromGood(g, meta)), meta);
+}
+
+/* Ранняя гарантия «Обмена»: в ПЕРВОЙ лавке забега навык «Обмен» попадает на прилавок,
+   если он ещё не куплен и в панели есть свободный слот (те же правила, что в
+   rollShopOffers и openShop). Прилавок здесь НЕ генерируется — только цена и достаток
+   золота для подписи на узле карты (P0.3).
+   Возвращает { skillId, name, price, gold, missing, enough } либо null, если гарантия
+   не действует (лавка не первая, навык уже куплен, слотов нет). */
+export function firstShopSwapPromise({ meta = {}, run = {} } = {}) {
+  const shopsVisited = Number.isInteger(run && run.shopsVisited) ? Math.max(0, run.shopsVisited) : 0;
+  if (shopsVisited > 0) return null;
+  const skill = SKILLS.find(s => s.id === 'swap');
+  if (!skill) return null;
+  if (skillLevel(meta, 'swap') > 0) return null;
+  if (firstFreeSkillSlot(meta) < 0) return null;
+  const act = (run && run.map && run.map.act) || 1;
+  const base = Array.isArray(skill.costs) && skill.costs.length ? skill.costs[0] : (skill.cost || 0);
+  const price = shopPrice(base, act);
+  const gold = Math.max(0, Math.floor(Number(meta.gold) || 0));
+  const missing = Math.max(0, price - gold);
+  return { skillId: 'swap', name: skill.name, price, gold, missing, enough: missing === 0 };
 }
 
 // Запись рюкзака для покупки: имя, эффект, группа и срок действия.

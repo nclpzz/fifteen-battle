@@ -10,7 +10,7 @@ import {
   smithPrice, rerollPrice, campfireHeal, treasureGold, hpRewardBonus, enemyRewardWithProgress, ENEMY_SCALING,
   ENEMY_TURN_ATK_PERIOD, ENEMY_TURN_ATK_CHANCE,
   WARDEN_SHIELD_GAIN, WARDEN_SHIELD_CAP, ROBBER_STEAL, ROBBER_LOOT_BONUS,
-  HUNTER_MOVE_THRESHOLD, HUNTER_ATTACK_BONUS, DEATH_GOLD_PENALTY,
+  HUNTER_MOVE_THRESHOLD, HUNTER_ATTACK_BONUS, DEATH_GOLD_PENALTY, ECHO_BONUS_BY_NEIGHBOR,
 } from '../data/balance.js';
 import {
   shuffle, rnd, makeGrid, isAdjacent, injectTemporaryCurse, restoreTemporaryCurse,
@@ -18,7 +18,15 @@ import {
 } from './board.js';
 import {
   rollShopOffers as shopRollOffers, goodAvailable, goodMaxLv, isLeveledGood, inventoryEntry, goodGroup,
+  restoreOffer,
 } from './shop.js';
+import {
+  captureRun, encodeSnapshot, decodeSnapshot, snapshotMatchesCampaign, snapshotSummary,
+  restoreGrid, restoreTile,
+} from './snapshot.js';
+import {
+  normalizeLore, markLore, loreHas, loreComplete, loreCount, loreSnapshot, LORE_MARKS,
+} from './lore.js';
 import {
   skillLevel, skillStatus, skillBlockedText, skillBlockedBuyText, skillAcquireState,
   skillCooldown as skillCooldownFor, initialSkillUses as buildSkillUses, swapBudget,
@@ -33,15 +41,19 @@ import {
   colBoostInfo as gridBoostInfo, colCurse as gridCurse, boostChargeEvents,
   effectivePower, tileBasePower, adjacentBattleBonus, berserkSelfDamage, critMultiplier, applyArmor, frostCut as calcFrostCut,
   applyBlock, gainBlock, damageHp, healHp, vampHeal, MIRROR_WEB_CHANCE,
-  compassDeltas, talismanCutFor,
+  compassDeltas, talismanCutFor, forecastTurn as calcForecastTurn,
 } from './combat.js';
+import {
+  arrangeTutorialStart, hintText as tutorialHintText, hintResultText as tutorialResultText, isHintMove,
+} from './tutorial.js';
 import { platform } from '../platform/adapter.js';
 import {
   configureRender, render, updateUI, addLog, enemyIntro, floater, shakeBoard,
   bannerShow, bannerHide, clearBoardFocus, clearTileFlash, setBoardFocus, renderShop, renderInventory,
   renderSoundBtn, renderResult, hideResult, hideInvTip, hidePreviewTip, showPreviewTip, sfx, totalsRow, plural,
   renderMap, renderDraft, renderPick, renderCampfire, renderDeckView, hideOverlays,
-  renderCampaignMenu, hideCampaignMenu,
+  renderCampaignMenu, hideCampaignMenu, renderTutorial, showForecastDelta, clearForecastDelta,
+  renderContinueMenu, hideContinueMenu,
   heroStrikeAnim, enemyAttackAnim, enemyHitAnim, enemyBlockAnim, enemyDodgeAnim, enemyStunnedAnim,
   enemyMissAnim, reflectAnim, playerHitAnim, playerBlockAnim, playerBuffAnim, resetAnimations,
   skillCastAnim, enemyDeathAnim, heroDeathAnim, victoryBurst, boostChargeAnim,
@@ -96,6 +108,275 @@ function saveMeta() { platform.saveMeta(campaignSnapshot(campaign)); }
 // Старое сохранение сразу переписываем в новый формат: постоянные улучшения не переносятся.
 if (loaded.hadSave) saveMeta();
 
+/* ===== «Летопись» (P2.1): три разовые отметки за реально исполненные события =====
+   Живут отдельным ключом (pyat_lore) через адаптер: не входят ни в pyat_save, ни в снимок
+   партии и переживают новую кампанию. Дубли при загрузке схлопываются normalizeLore. */
+const lore = normalizeLore(platform.loadLore());
+
+function saveLoreNow() {
+  if (typeof platform.saveLore === 'function') platform.saveLore(loreSnapshot(lore));
+}
+
+// Открыть отметку (только в момент настоящего исполнения события — не в прогнозе).
+function recordLore(id) {
+  if (!markLore(lore, id)) return false;
+  saveLoreNow();
+  const mark = LORE_MARKS[id];
+  addLog(`📜 Летопись: «${mark ? mark.name : id}» — отметка открыта (${loreCount(lore)} из 3).`, 'win');
+  if (loreComplete(lore)) addLog('📜 Летопись: все три приёма открыты — памятная рамка ждёт на экране итогов!');
+  return true;
+}
+
+/* ===== Обучение (однократная подсказка первого хода, P0.1) =====
+   Отметка завершения/пропуска хранится ОТДЕЛЬНО от pyat_save — своим ключом через адаптер
+   (pyat_tutorial). Пока отметки нет, в первом учебном ходе стартового боя показывается
+   подсказка; любой иной ход, завершение хода или «Пропустить» закрывают её навсегда. */
+const tutorialFlags = (() => {
+  const saved = platform.loadTutorial();
+  return { firstMoveDone: !!(saved && saved.firstMoveDone) };
+})();
+
+function saveTutorialFlags() {
+  if (typeof platform.saveTutorial === 'function') platform.saveTutorial({ ...tutorialFlags });
+}
+
+// Контекст расчёта подсказки — те же правила, что в бою (HP, реликвии, компас).
+function tutorialContext() {
+  return { meta, playerHp: state ? state.playerHp : 0, playerMaxHp: state ? state.playerMaxHp : 0 };
+}
+
+// Отметить обучение пройденным/пропущенным (повторно не показываем).
+function finishTutorial(resolved, note) {
+  tutorialFlags.firstMoveDone = true;
+  saveTutorialFlags();
+  if (state && state.tutorial) state.tutorial.resolved = resolved;
+  if (note) addLog(note);
+}
+
+// Подсказка устарела (другой ход, конец хода, новый бой): больше не показываем.
+function expireTutorial() {
+  if (!state || !state.tutorial || state.tutorial.resolved) return;
+  finishTutorial('moved', '🎓 Ход сделан другим сдвигом — подсказка первого хода снята.');
+}
+
+// «Пропустить» в плашке подсказки: закрывает обучение навсегда, ничего не тратит.
+function skipTutorial() {
+  if (!state || !state.tutorial || state.tutorial.resolved) return;
+  finishTutorial('skipped', '🎓 Обучение пропущено — подсказка больше не появится.');
+  render();
+}
+
+// Прогноз «до/после» действия — для дельт сводки (P0.2). forecastTurn чистый: RNG не тратит.
+function forecastNow() {
+  return calcForecastTurn(state, meta);
+}
+function publishForecastDelta(before) {
+  if (!before || !state) return;
+  const after = forecastNow();
+  showForecastDelta(before, after);
+}
+
+/* ===== Снимок партии: сохранить / прочитать / продолжить (P1.1) =====
+   Отдельный ключ (pyat_run) через адаптер; pyat_save v2 не меняется. Снимок пишется после
+   ЗАВЕРШЁННЫХ действий и переходов фаз, никогда — посреди расчёта залпа. */
+let saveWarned = false;
+
+function clearRunSnapshot() {
+  if (typeof platform.clearRunSnapshot === 'function') platform.clearRunSnapshot();
+}
+
+// Записать снимок текущего состояния. Возвращает true при успешной записи; при недоступном
+// хранилище/квоте один раз пишет в журнал предупреждение и НИЧЕГО не обещает про «сохранено».
+function saveRunNow() {
+  if (!state || !state.enemy) return false;
+  try {
+    const snap = captureRun({ state, meta, run, campaign });
+    const ok = platform.saveRunSnapshot(encodeSnapshot(snap));
+    if (!ok && !saveWarned) {
+      saveWarned = true;
+      addLog('⚠ Хранилище недоступно или переполнено — партия не сохранится после перезагрузки.');
+    }
+    return !!ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+// Прочитать снимок и проверить его: версия, контрольная сумма, полнота, связь с кампанией.
+function readRunSnapshot() {
+  let raw = null;
+  try { raw = platform.loadRunSnapshot(); } catch (e) { raw = null; }
+  const parsed = decodeSnapshot(raw);
+  if (!parsed.ok) return parsed;
+  if (!snapshotMatchesCampaign(parsed.snapshot, campaign)) return { ok: false, reason: 'campaign-mismatch' };
+  return parsed;
+}
+
+let pendingSnapshot = null; // снимок, ожидающий выбора игрока в окне «Продолжить»
+
+/* Загрузка страницы (boot) — НЕ то же, что явный сброс (init).
+   Есть валидный снимок → показываем окно «Продолжить» и НЕ начинаем новую игру (снимок цел).
+   Нет снимка / он битый / от другой кампании / жизней нет → обычный новый забег (init). */
+function boot() {
+  const parsed = readRunSnapshot();
+  if (parsed.ok && !isCampaignOver(campaign)) {
+    pendingSnapshot = parsed.snapshot;
+    hideOverlays();
+    hideResult();
+    clearForecastDelta();
+    renderContinueMenu(snapshotSummary(pendingSnapshot));
+    return false; // игра не начата: ждём «Продолжить» или «Новая игра»
+  }
+  pendingSnapshot = null;
+  if (!parsed.ok && parsed.reason && parsed.reason !== 'empty') clearRunSnapshot(); // битый/чужой снимок убираем
+  init();
+  return true;
+}
+
+// «Новая игра» из окна продолжения: явный сброс (init) — старый снимок заменяется новым.
+function newRunFromMenu() {
+  pendingSnapshot = null;
+  hideContinueMenu();
+  init();
+}
+
+// «Продолжить»: применить проверенный снимок без повторной выдачи наград, покупок и смертей.
+function continueRun() {
+  if (!pendingSnapshot) return false;
+  const snap = pendingSnapshot;
+  pendingSnapshot = null;
+  hideContinueMenu();
+  const ok = applyRunSnapshot(snap);
+  if (!ok) { init(); return false; }
+  return true;
+}
+
+// Перенос профиля забега в ЖИВОЙ объект meta: геттеры кампании и общая ссылка upgrades целы.
+function restoreMetaProfile(rec) {
+  meta.gold = Number.isFinite(rec.gold) ? rec.gold : 0;
+  meta.luck = Number.isFinite(rec.luck) ? rec.luck : 0;
+  meta.itemLv = { ...(rec.itemLv || {}) };
+  meta.rareBought = { ...(rec.rareBought || {}) };
+  meta.skills = {};
+  for (const pair of Array.isArray(rec.skills) ? rec.skills : []) {
+    if (Array.isArray(pair) && pair[0]) meta.skills[pair[0]] = pair[1]; // порядок = слоты панели
+  }
+  meta.inventory = Array.isArray(rec.inventory) ? rec.inventory.map(it => ({ ...it })) : [];
+  meta.freeRerolls = Number.isFinite(rec.freeRerolls) ? rec.freeRerolls : 0;
+  meta.upgrades = upgrades; // общая ссылка не теряется
+  for (const id of Object.keys(upgrades)) delete upgrades[id];
+  Object.assign(upgrades, rec.upgrades || {});
+}
+
+function restoreTempCurse(saved, grid) {
+  if (!saved || !Array.isArray(grid)) return null;
+  const curseTile = grid[saved.curseIdx];
+  if (!curseTile || curseTile.id !== 'curse') return null;
+  const originalTile = restoreTile(saved.originalTile);
+  if (!originalTile) return null;
+  return { curseTile, originalTile, turnsLeft: Math.max(0, saved.turnsLeft | 0) };
+}
+
+// Применить снимок: состояние боя, забег и профиль. Награды/покупки/смерть НЕ повторяются.
+function applyRunSnapshot(snap) {
+  const data = snap && snap.data;
+  if (!data || !data.state || !data.run || !data.meta) return false;
+  if (!snapshotMatchesCampaign(snap, campaign)) return false;
+  if (isCampaignOver(campaign)) return false; // при нуле жизней возрождения нет
+  restoreMetaProfile(data.meta);
+  run = {
+    ...createRun(),
+    ...data.run,
+    map: data.run.map ? JSON.parse(JSON.stringify(data.run.map)) : generateMap({ act: 1 }),
+    deck: (data.run.deck || []).slice(),
+    deckUps: Array.isArray(data.run.deckUps) ? data.run.deckUps.slice() : (data.run.deck || []).map(() => 0),
+  };
+  const saved = data.state;
+  const st = createStateShell();
+  st.grid = restoreGrid(saved.grid);
+  st.movesLeft = saved.movesLeft || 0;
+  st.maxMoves = saved.maxMoves || 0;
+  st.playerHp = saved.playerHp || 0;
+  st.playerMaxHp = saved.playerMaxHp || 0;
+  st.enemy = { ...saved.enemy };
+  st.enemyHp = saved.enemyHp || 0;
+  st.enemyMaxHp = saved.enemyMaxHp || 0;
+  st.enemyAtk = saved.enemyAtk || 0;
+  st.enemyShield = saved.enemyShield || 0;
+  st.block = saved.block || 0;
+  st.enemyPoison = { ...(saved.enemyPoison || { dmg: 0, turns: 0 }) };
+  st.enemyFrost = { ...(saved.enemyFrost || { amt: 0, turns: 0 }) };
+  st.playerPoison = { ...(saved.playerPoison || { dmg: 0, turns: 0 }) };
+  st.nextMovePenalty = saved.nextMovePenalty || 0;
+  st.enemyAtkCut = saved.enemyAtkCut || 0;
+  st.reflectNext = !!saved.reflectNext;
+  st.enemyStun = !!saved.enemyStun;
+  st.phoenixUsed = !!saved.phoenixUsed;
+  st.talismanUsed = !!saved.talismanUsed;
+  st.skillUses = { ...(saved.skillUses || {}) };
+  st.skillCooldown = { ...(saved.skillCooldown || {}) };
+  st.swapsLeft = saved.swapsLeft || 0;
+  st.turn = saved.turn || 1;
+  st.gameOver = !!saved.gameOver;
+  st.phase = saved.phase || 'battle';
+  st.draft = saved.draft ? { ...saved.draft, offers: (saved.draft.offers || []).slice() } : null;
+  st.pick = saved.pick ? { ...saved.pick } : null;
+  // Прилавок — через каталог (функции товаров не сериализуются), уровни и цены сохранены
+  st.shopOffers = (saved.shopOffers || []).map(restoreOffer).filter(Boolean);
+  st.shopRerolls = saved.shopRerolls || 0;
+  st.shopOpen = st.phase === 'shop';
+  st.tempCurse = restoreTempCurse(saved.tempCurse, st.grid);
+  st.tutorial = saved.tutorial ? JSON.parse(JSON.stringify(saved.tutorial)) : null;
+  // busy и незавершённый выбор цели сбрасываются БЕЗ списания зарядов
+  st.busy = false;
+  st.skillTarget = null;
+  st.swapMode = false;
+  st.lastMoved = null;
+  state = st;
+  view.swapSel = null;
+  view.pendingSlide = null;
+  clearForecastDelta();
+  resetAnimations();
+  hideResult();
+  hideOverlays();
+  document.getElementById('shopOverlay').classList.add('hidden');
+  document.getElementById('log').innerHTML = '';
+  addLog('⏳ Партия восстановлена с места остановки.');
+  renderInventory();
+  render();
+  // Оверлей текущей фазы — без повторных наград/покупок/генераций
+  switch (st.phase) {
+    case 'draft': renderDraft(); break;
+    case 'pick': renderPick(); break;
+    case 'map': renderMap(); break;
+    case 'shop': renderShop(); break;
+    case 'campfire': renderCampfire(); break;
+    case 'gameover': renderResult(isCampaignOver(campaign) ? 'campaign' : 'run'); break;
+    default: break;
+  }
+  return true;
+}
+
+/* Первый учебный ход стартового боя: находим (или устраиваем перестановкой уже созданных
+   экземпляров) позицию, где обычное оружие в верхнем ряду сдвигается в пустоту над ↑+.
+   Генератор колоды, характеристики, заточки и последующие раскладки не меняются:
+   arrangeTutorialStart только меняет местами ссылки в готовой сетке. */
+function setupFirstMoveTutorial() {
+  if (!state) return;
+  state.tutorial = null;
+  if (tutorialFlags.firstMoveDone) return;
+  if (isCampaignOver(campaign)) return;   // жизни кончились — забег не начинается
+  if (state.phase !== 'battle' || state.gameOver) return;
+  if (run.wins !== 0 || state.turn !== 1) return; // только первый ход стартового боя
+  const hint = arrangeTutorialStart(state.grid, tutorialContext());
+  if (!hint) return;
+  state.tutorial = { hint, resolved: null, result: null };
+  const tail = hint.kind === 'boost'
+    ? 'оружие встанет в столбец с усилением и ударит сильнее'
+    : 'так плитка попадёт в верхний ряд';
+  addLog(`💡 Первый ход: ${tutorialHintText(hint)} — ${tail}.`);
+}
+
 // Новый забег (новая кампания или первый запуск): никакого наследства — золото 0, пустой рюкзак,
 // базовые характеристики, без купленных предметов, редких реликвий, заточек и бонуса удачи.
 // Смерть этот профиль больше не сбрасывает: −30% золота, а предметы, навыки и колода остаются.
@@ -143,6 +424,7 @@ configureRender({
   get state() { return state; },
   get run() { return run; },
   get campaign() { return campaign; },
+  get lore() { return lore; },
   meta,
   view,
   onTileClick,
@@ -158,12 +440,56 @@ configureRender({
   onSmithStart: smithStart,
   onSkillUse: useSkill,
   onDeckClose: () => render(),
+  onTutorialSkip: skipTutorial,
 });
 
 // Контекст создания плиток боя: типовые улучшения (id → +сила, на все копии)
 // и заточки отдельных копий deckUps (массив, параллельный run.deck).
 function battleContext() {
   return { upgrades: meta.upgrades, ups: run.deckUps, meta };
+}
+
+// Пустой каркас состояния боя/фазы: одинаковый для нового забега и для загрузки снимка (P1.1).
+function createStateShell() {
+  return {
+    grid: [],
+    movesLeft: 0,
+    maxMoves: 0,
+    playerHp: 0,
+    playerMaxHp: 0,
+    enemy: null,
+    enemyHp: 0,
+    enemyMaxHp: 0,
+    enemyAtk: 0,
+    enemyShield: 0,          // «Страж»: временный щит, поглощает урон до HP
+    block: 0,
+    enemyPoison: { dmg: 0, turns: 0 },
+    enemyFrost: { amt: 0, turns: 0 },
+    playerPoison: { dmg: 0, turns: 0 },
+    nextMovePenalty: 0,
+    enemyAtkCut: 0,           // «Капкан»: на сколько ослабнет следующая атака врага
+    reflectNext: false,
+    enemyStun: false,
+    phoenixUsed: false,
+    talismanUsed: false,       // «Защитный талисман»: первая атака врага в этом бою уже погашена
+    skillUses: {},             // заряды активных навыков на этот бой (id -> остаток)
+    skillCooldown: {},         // перезарядка навыков в ходах (id -> ходов осталось)
+    skillTarget: null,         // режим выбора цели навыка: { id, level }
+    swapsLeft: 0,              // «Обмен»: сколько обменов осталось в этом ходу
+    swapMode: false,
+    turn: 1,
+    busy: false,
+    gameOver: false,
+    lastMoved: null,
+    shopOffers: [],
+    shopOpen: false,
+    shopRerolls: 0,
+    tempCurse: null,           // активное временное проклятие некроманта: { curseTile, originalTile, turnsLeft }
+    phase: 'battle',           // battle | draft | pick | map | shop | campfire | gameover
+    draft: null,               // активный трофей: { offers, picked, source, premium }
+    pick: null,                // активный выбор плитки колоды: { purpose, newId, back }
+    tutorial: null,            // подсказка первого хода: { hint, resolved: null|'done'|'skipped'|'moved', result }
+  };
 }
 
 function init() {
@@ -176,45 +502,17 @@ function init() {
   // Стартовый узел карты уже сыгран: первый бой назначен сразу
   const startNode = nodeAt(run.map, run.map.startId);
   if (startNode) startNode.visited = true;
-  const enemy = makeEnemy(run.wins, Math.random, startNode); // масштаб врага — по прогрессу текущего забега
-  state = {
-    grid: makeGridFromDeck(run.deck, battleContext()),
-    movesLeft: baseMaxMoves(),
-    maxMoves: baseMaxMoves(),
-    playerHp: baseMaxHp(),
-    playerMaxHp: baseMaxHp(),
-    enemy,
-    enemyHp: 0,
-    enemyMaxHp: 0,
-    enemyAtk: 0,
-    enemyShield: 0,          // «Страж»: временный щит, поглощает урон до HP
-    block: levelBonus(meta.itemLv.armor || 0),
-    enemyPoison: { dmg: 0, turns: 0 },
-    enemyFrost: { amt: 0, turns: 0 },
-    playerPoison: { dmg: 0, turns: 0 },
-    nextMovePenalty: 0,
-    enemyAtkCut: 0,           // «Капкан»: на сколько ослабнет следующая атака врага
-    reflectNext: false,
-    enemyStun: false,
-    phoenixUsed: false,
-    talismanUsed: false,       // «Защитный талисман»: первая атака врага в этом бою уже погашена
-    skillUses: initialSkillUses(), // заряды активных навыков на этот бой (id -> остаток)
-    skillCooldown: {},             // перезарядка навыков в ходах (id -> ходов осталось)
-    skillTarget: null,             // режим выбора цели навыка: { id, level }
-    swapsLeft: swapBudget(meta),   // «Обмен»: сколько обменов осталось в этом ходу
-    swapMode: false,
-    turn: 1,
-    busy: false,
-    gameOver: false,
-    lastMoved: null,
-    shopOffers: [],
-    shopOpen: false,
-    shopRerolls: 0,
-    tempCurse: null, // активное временное проклятие некроманта: { curseTile, originalTile, turnsLeft }
-    phase: 'battle',          // battle | draft | pick | map | shop | campfire | gameover
-    draft: null,              // активный трофей: { offers, picked, source, premium }
-    pick: null,               // активный выбор плитки колоды: { purpose, newId, back }
-  };
+  const enemy = makeEnemy(run.wins, Math.random, startNode, { act: run.map.act }); // масштаб врага — по прогрессу текущего забега
+  state = createStateShell();
+  state.grid = makeGridFromDeck(run.deck, battleContext());
+  state.movesLeft = baseMaxMoves();
+  state.maxMoves = baseMaxMoves();
+  state.playerHp = baseMaxHp();
+  state.playerMaxHp = baseMaxHp();
+  state.enemy = enemy;
+  state.block = levelBonus(meta.itemLv.armor || 0);
+  state.skillUses = initialSkillUses(); // заряды активных навыков на этот бой (id -> остаток)
+  state.swapsLeft = swapBudget(meta);   // «Обмен»: сколько обменов осталось в этом ходу
   state.enemyHp = state.enemy.hp;
   state.enemyMaxHp = state.enemy.hp;
   state.enemyAtk = state.enemy.atk;
@@ -223,6 +521,7 @@ function init() {
   resetAnimations();
   hideResult();
   hideOverlays();
+  clearForecastDelta();
   document.getElementById('shopOverlay').classList.add('hidden'); // оверлей лавки не должен висеть над новой игрой
   document.getElementById('log').innerHTML = '';
   renderInventory(); // рюкзак нового забега пуст
@@ -230,6 +529,7 @@ function init() {
   if (isCampaignOver(campaign)) {
     state.gameOver = true;
     state.phase = 'gameover';
+    clearRunSnapshot(); // при нуле жизней продолжать нечего — старый снимок инвалидируется
     addLog('🏳 Жизни кампании закончились. Начни новую кампанию — и снова в путь!');
     render();
     renderResult('campaign');
@@ -244,7 +544,9 @@ function init() {
   addLog('✨ Навыки покупаются в лавке и занимают 4 слота панели под полем: клавиши 1–4, у каждого свои заряды и перезарядка.');
   if (meta.best > 0) addLog(`🏆 Лучший забег (рекорд): ${meta.best} врагов за 3 жизни · в этой кампании убито: ${meta.wins}.`);
   addLog(enemyIntro());
+  setupFirstMoveTutorial();
   render();
+  saveRunNow(); // новый забег сразу становится точкой возврата (продолжить после F5)
 }
 
 // Стартовый состав колоды: по DECK_COMPOSITION (взвешенный пул, ≤2 копий, адаптация к первому врагу).
@@ -297,9 +599,11 @@ function dealToEnemy(dmg, opts = {}) {
   // В статистику «нанесённого урона» входит и урон, съеденный щитом
   run.damageDealt += (previousEnemyHp - state.enemyHp) + shieldAbsorbed;
   if (d > 0) {
-    floater('enemyPanel', (crit ? `КРИТ ×${crit}! −` : '−') + d, crit ? 'fl-crit' : 'fl-dmg');
+    const domFloat = floater('enemyPanel', (crit ? `КРИТ ×${crit}! −` : '−') + d, crit ? 'fl-crit' : 'fl-dmg');
     enemyHitAnim({ crit: crit > 0, critMul: crit, element: opts.element, tile: strikeTile });
-    sfx(crit ? 'crit' : 'hit');
+    // Акцент крита — вместе с появлением числа: DOM-флоатер (GSAP) раскрывается ~0.1 с,
+    // поэтому звук ставится на тот же момент; в CSS/canvas-пути задержки нет (P1.4).
+    sfx(crit ? 'crit' : 'hit', crit && domFloat ? { delay: 0.1 } : undefined);
   }
   if (crit) addLog(`💥 Крит ×${crit}! Урон: ${d}`, 'log-me');
   return d;
@@ -309,6 +613,8 @@ async function endTurn() {
   if (state.busy || state.gameOver || state.phase !== 'battle') return;
   run.turns++;
   state.busy = true;
+  clearForecastDelta(); // смена хода — прежние дельты сводки убираем (P0.2)
+  expireTutorial();     // конец первого хода — подсказка первого хода устарела (P0.1)
   state.lastMoved = null;
   if (state.swapMode) { state.swapMode = false; view.swapSel = null; }
   if (state.skillTarget) { state.skillTarget = null; view.swapSel = null; }
@@ -375,6 +681,11 @@ async function endTurn() {
 
     if (cursed && penalty > 0) addLog(`💀 Проклятие ослабляет «${top.name}» на 3 (и рвёт цепочку ↑+)`);
     if (boostInfo.amplified) addLog(`🔷 Призма удваивает ↑+ цепочки: ${boostInfo.base} → ${boostInfo.boost}`);
+    // «Летопись» (P2.1): атака с непрерывной цепочкой минимум из двух ↑+. Столбец дошёл до
+    // исполнения (враг ещё жив, плитка не пассивная) — значит событие реальное, не прогноз.
+    if ((top.type === 'attack' || top.type === 'vampire') && boostInfo.tiles.length >= 2 && boostInfo.boost > 0) {
+      recordLore('chain');
+    }
 
     const ampNote = boostInfo.amplified ? ' ×2🔷' : '';
     const compassNote = compass[col] > 0 ? ` + ${compass[col]}🧭` : (compass[col] < 0 ? ` − ${-compass[col]}🧭` : '');
@@ -448,6 +759,8 @@ async function endTurn() {
         const dealt = dealToEnemy(effective, { canCrit: true, tile: top, col });
         totals.dmg += dealt;
         const adj = adjacentBattleBonus(state.grid, col, top);
+        // «Летопись» (P2.1): «Эхо» реально сработало с двумя боевыми соседями по бокам
+        if (adj >= ECHO_BONUS_BY_NEIGHBOR * 2) recordLore('echo');
         resultStr = `${dealt} урона${adj ? ` (+${adj} от соседей)` : ''}`;
         addLog(`🪃 Эхо: ${dealt} урона${adj ? ` — соседние боевые плитки добавили +${adj}` : ' (соседей-бойцов нет)'}`, 'log-me');
       } else if (top.id === 'berserk') {
@@ -711,6 +1024,12 @@ async function endTurn() {
     const blocked = attack.blocked;
     const damage = attack.damage;
     state.block = attack.block; // непробитый блок сохраняется!
+    // «Летопись» (P2.1): полный блок ПОЛОЖИТЕЛЬНОГО удара врага только блоком — без оглушения,
+    // отражения, обморожения, капкана и талисмана (здесь мы уже в ветке обычной атаки).
+    if (state.enemyAtk > 0 && incoming > 0 && damage === 0 && blocked === incoming &&
+        talismanCut === 0 && frostCut === 0 && trapCut === 0) {
+      recordLore('block');
+    }
 
     bannerShow(`<div class="calc-name">${state.enemy.icon} Атака врага</div>
       <div class="calc-expr">${state.enemyAtk}${rageNote ? ' ×2 🐉' : ''}${hunterNote ? ` + 🏹${HUNTER_ATTACK_BONUS}` : ''}${frostCut ? ` − ❄️${frostCut}` : ''}${trapCut ? ` − 🪤${trapCut}` : ''}${talismanCut ? ` − 🪬${talismanCut}` : ''}${blocked ? ` − блок ${blocked}` : ''} = <b style="color:#ff8a8a">−${damage} HP</b>${state.block > 0 ? ` <span style="font-size:12px;color:#7db8ff">(🛡 осталось ${state.block})</span>` : ''}</div>`);
@@ -859,11 +1178,13 @@ async function endTurn() {
 
   state.busy = false;
   render();
+  saveRunNow(); // новый ход готов — снимок партии (не посреди расчёта залпа)
 }
 
 function victory() {
   state.busy = false;
   state.gameOver = true;
+  clearForecastDelta(); // фаза меняется — дельты сводки убираем
   state.tempCurse = null; // бой окончен — временное проклятие сбрасывается
   clearSkillTargeting();   // бой окончен — режим выбора цели сбрасывается
   bannerHide();
@@ -930,6 +1251,7 @@ function victory() {
   addLog(premium ? '💎 Трофей победителя: выбери редкую плитку — и её цену в бою!' : '🎁 Трофей победителя: выбери плитку для колоды.');
   renderDraft();
   render();
+  saveRunNow(); // победа обработана ровно один раз: награда и трофей уже в снимке
 }
 
 function defeat(reason) {
@@ -959,6 +1281,7 @@ function defeat(reason) {
   state.busy = false;
   state.gameOver = true;
   state.phase = 'gameover';
+  clearForecastDelta(); // фаза меняется — дельты сводки убираем
   state.tempCurse = null; // поражение — временное проклятие сбрасывается
   clearSkillTargeting();  // поражение — режим выбора цели сбрасывается
   run.defeatReason = reason;
@@ -980,6 +1303,7 @@ function defeat(reason) {
   sfx('lose');
   heroDeathAnim(); // GSAP: виньетка смерти, падение героя, отъезд камеры
   render();
+  saveRunNow(); // смерть уже учтена: повторная загрузка не спишет жизнь и золото второй раз
   renderResult(livesLeft > 0 ? 'run' : 'campaign');
 }
 
@@ -996,10 +1320,14 @@ function resultAction() {
 }
 
 // Новая кампания: жизни снова 3, забег и счётчик врагов кампании — с нуля. Рекорд (лучший забег) и звук остаются.
+// Старый снимок партии инвалидируется: продолжать прошлую партию после новой кампании нельзя.
 function startNewCampaign() {
   resetCampaign(campaign);
   saveMeta();
   campaignMenuArmed = false;
+  pendingSnapshot = null;
+  clearRunSnapshot();
+  hideContinueMenu();
   init();
 }
 
@@ -1033,6 +1361,7 @@ function openShop() {
   hideOverlays(); // карта/драфт/пикер/костёр уступают место лавке
   state.shopOpen = true;
   state.phase = 'shop';
+  clearForecastDelta(); // смена фазы — дельты сводки убираем
   // Отсутствующее поле встречается в старом состоянии забега: считаем его первой лавкой.
   const shopsVisited = Number.isInteger(run.shopsVisited) ? Math.max(0, run.shopsVisited) : 0;
   const guaranteedSkill = shopsVisited === 0 && !meta.skills.swap ? 'swap' : null;
@@ -1040,6 +1369,7 @@ function openShop() {
   run.shopsVisited = shopsVisited + 1;
   document.getElementById('shopOverlay').classList.remove('hidden');
   renderShop();
+  saveRunNow(); // прилавок выдан один раз: после F5 товары и цены те же, повторной генерации нет
 }
 
 /* ===== Карта и узлы ===== */
@@ -1049,8 +1379,10 @@ function openMap() {
   state.draft = null;
   state.pick = null;
   state.shopOpen = false;
+  clearForecastDelta(); // смена фазы — дельты сводки убираем
   renderMap();
   render();
+  saveRunNow(); // карта — устойчивая фаза
 }
 
 // Вход в узел карты (клик по доступному узлу)
@@ -1105,6 +1437,7 @@ function treasureNode(node) {
   };
   renderDraft();
   render();
+  saveRunNow(); // сокровищница: золото и трофей выданы один раз
 }
 
 // Костёр: отдых или тренировка плитки
@@ -1123,6 +1456,7 @@ function campfireChoice(choice) {
     state.phase = 'pick';
     addLog('🔥 Тренировка: выбери плитку — +1 к её силе до конца забега.');
     renderPick();
+    saveRunNow(); // фаза выбора плитки у костра — в снимке
   } else if (choice === 'skip') {
     addLog('🔥 Вы идёте дальше, не задерживаясь у костра.');
     openMap();
@@ -1140,6 +1474,7 @@ function pickDraftOffer(idx) {
   state.phase = 'pick';
   addLog(`🎯 «${tileName(offer)}» выбран — теперь реши, какую плитку она заменит (или отменись).`);
   renderPick();
+  saveRunNow(); // выбор трофея зафиксирован: после F5 предложения и цель pick те же
 }
 
 function skipDraft() {
@@ -1165,7 +1500,9 @@ function cancelPick() {
     renderShop();
   } else {
     openMap();
+    return;
   }
+  saveRunNow(); // отмена выбора — тоже переход фазы
 }
 
 // Выбор плитки колоды (жертва трофея / тренировка / кузнец).
@@ -1211,6 +1548,7 @@ function deckTilePick(ref) {
     updateUI();
     sfx('smith'); // отдельный звук наковальни
     floater('shopOverlay', '+1', 'fl-forge'); // «+1» всплывает над лавкой
+    saveRunNow(); // кузнец оплачен один раз, заточка копии — в снимке
   }
 }
 
@@ -1256,6 +1594,7 @@ function shopReroll() {
   state.shopOffers = rollShopOffers();
   renderShop();
   updateUI();
+  saveRunNow(); // новый прилавок и потраченный реролл — в снимке
 }
 
 // Реролл трофея (Разведывательная карта): один раз за драфт, бесплатно, набор — не прежний.
@@ -1290,6 +1629,7 @@ function smithStart() {
   state.phase = 'pick';
   addLog(`🔨 Кузнец (−${cost} 🪙 при выборе): укажи плитку для заточки.`);
   renderPick();
+  saveRunNow(); // цель выбора кузнеца — в снимке
 }
 
 /* ===== Бой из узла ===== */
@@ -1297,8 +1637,8 @@ function smithStart() {
 // Замена старого nextBattle(): новый бой назначается узлом карты.
 function startBattle(node) {
   migrateLegacySkills(meta); // совместимость: старая «Перчатка вора» → навык «Обмен»
-  // враг — по прогрессу забега и типу узла
-  beginBattle(makeEnemy(run.wins, Math.random, node));
+  // враг — по прогрессу забега и типу узла (акт нужен эксперименту темпа стартового боя)
+  beginBattle(makeEnemy(run.wins, Math.random, node, { act: currentAct() }));
 }
 
 // Возрождение после смерти (кнопка «Продолжить» на экране итогов): бой заново
@@ -1347,14 +1687,17 @@ function beginBattle(enemy) {
   state.phase = 'battle';
   state.draft = null;
   state.pick = null;
+  state.tutorial = null; // новый бой — подсказка первого хода не переносится
   view.swapSel = null;
   view.pendingSlide = null;
+  clearForecastDelta();
   resetAnimations();
   hideResult();
   hideOverlays();
   document.getElementById('shopOverlay').classList.add('hidden');
   addLog(enemyIntro());
   render();
+  saveRunNow(); // новый бой — точка возврата (враг, сетка и счётчики в снимке)
 }
 
 // Заряды активных навыков на новый бой: у каждого купленного навыка — свой запас
@@ -1471,6 +1814,7 @@ function skillTargetClick(index) {
     }
     const from = view.swapSel;
     const beforeGrid = state.grid.slice(); // до обмена — для детекта зарядки цепочки ↑+
+    const forecastBefore = forecastNow();   // прогноз «до» — для дельт сводки (P0.2)
     const text = skill.apply({ ...skillContext(level), from, to: index });
     if (!text) { view.swapSel = null; render(); return; }
     view.pendingSlide = [{ from, to: index }, { from: index, to: from }]; // визуал: обе плитки скользят навстречу
@@ -1484,11 +1828,14 @@ function skillTargetClick(index) {
     if (state.swapsLeft <= 0 || (state.skillUses[skill.id] || 0) <= 0) clearSkillTargeting();
     updateUI();
     render();
+    publishForecastDelta(forecastBefore);
     const charges = boostChargeEvents(beforeGrid, state.grid);
     if (charges.length) boostChargeAnim(charges); // обмен собрал цепочку ↑+ — зарядка с «+N» наверху
+    saveRunNow(); // обмен завершён — точка возврата
     return;
   }
   // Цель с одним выбором («Прицел»): применяем сразу и выходим из режима
+  const forecastBefore = forecastNow();   // прогноз «до» — для дельт сводки (P0.2)
   const text = skill.apply({ ...skillContext(level), index });
   if (!text) { clearSkillTargeting(); render(); return; }
   clearSkillTargeting();
@@ -1497,7 +1844,9 @@ function skillTargetClick(index) {
   sfx('coin');
   updateUI();
   render();
+  publishForecastDelta(forecastBefore);
   skillCastAnim(skill.id); // GSAP: аура навыка и золотые рамки верхнего ряда
+  saveRunNow(); // навык применён — заряд и эффект уже в снимке
 }
 
 function onTileClick(i) {
@@ -1521,19 +1870,42 @@ function onTileClick(i) {
   }
 
   const beforeGrid = state.grid.slice(); // до сдвига — для детекта зарядки цепочки ↑+
+  const forecastBefore = forecastNow();   // прогноз «до» — для дельт сводки (P0.2)
+  const tut = state.tutorial;
   state.grid[emptyIdx] = state.grid[i];
   state.grid[i] = null;
   state.movesLeft--;
   state.lastMoved = emptyIdx;
   view.pendingSlide = { from: i, to: emptyIdx }; // визуал: упругое скольжение плитки
   sfx('move');
+  handleTutorialMove(tut, i, emptyIdx);
   render();
+  publishForecastDelta(forecastBefore);
   const charges = boostChargeEvents(beforeGrid, state.grid);
   if (charges.length) boostChargeAnim(charges); // под верхней плиткой встала ↑+ — зарядка с «+N» наверху
   setTimeout(() => {
     state.lastMoved = null;
     clearTileFlash(); // снимаем только вспышку, без полной перерисовки поля
   }, 250);
+  saveRunNow(); // завершённый сдвиг — точка возврата
+}
+
+/* Реакция обучения на фактический сдвиг (P0.1):
+   - верный сдвиг из подсказки → расчёт силы до крита и «Можно завершить ход»;
+   - любой другой сдвиг → устаревший совет снимается, обучение закрывается;
+   - повторный ход после верного сдвига → текст расчёта убирается. */
+function handleTutorialMove(tut, from, to) {
+  if (!tut) return;
+  if (!tut.resolved) {
+    if (isHintMove(tut.hint, from, to)) {
+      tut.result = tutorialResultText(tut.hint);
+      finishTutorial('done', `🎓 ${tut.result}`);
+    } else {
+      finishTutorial('moved', '🎓 Ход сделан другим сдвигом — подсказка первого хода снята.');
+    }
+    return;
+  }
+  if (tut.result) tut.result = null; // любой следующий ход убирает прежний расчёт
 }
 
 // Запись рюкзака относится к тому же предмету: по id, либо по имени (старый формат сохранения без id)
@@ -1600,6 +1972,7 @@ function purchaseOffer(offer, idx, lv, cost) {
   renderShop();
   renderInventory(true);
   updateUI();
+  saveRunNow(); // покупка списана один раз: после F5 повторной платы нет
 }
 
 // Активный навык в бою: кнопка панели или клавиша 1–4.
@@ -1634,6 +2007,7 @@ function useSkill(id) {
     return;
   }
   const beforeGrid = state.grid.slice(); // до применения — для детекта зарядки цепочки ↑+
+  const forecastBefore = forecastNow();   // прогноз «до» — для дельт сводки (P0.2)
   const text = skill.apply({ ...skillContext(level) });
   if (!text) {
     addLog(`${skill.name}: сейчас без эффекта — заряд не потрачен.`, 'log-me');
@@ -1644,9 +2018,11 @@ function useSkill(id) {
   sfx('coin');
   updateUI();
   render();
+  publishForecastDelta(forecastBefore);
   skillCastAnim(skill.id); // GSAP: аура навыка, вспышка и частицы
   const charges = boostChargeEvents(beforeGrid, state.grid);
   if (charges.length) boostChargeAnim(charges); // «Перемешивание» собрало цепочки ↑+ — тоже зарядка
+  saveRunNow(); // навык применён — точка возврата
 }
 
 async function shareResult() {
@@ -1681,6 +2057,11 @@ function toggleSound() {
 
 function bindUI() {
   document.getElementById('endTurn').onclick = endTurn;
+  // Окно «Продолжить» (P1.1): явное продолжение партии или явный сброс на новую игру
+  const contBtn = document.getElementById('continueBtn');
+  if (contBtn) contBtn.onclick = continueRun;
+  const newRunBtn = document.getElementById('newRunBtn');
+  if (newRunBtn) newRunBtn.onclick = newRunFromMenu;
   document.getElementById('toMapBtn').onclick = openMap; // выход из лавки на карту
   // Рестарта рядом с «Завершить ход» больше нет: новая жизнь/кампания — только с экрана итогов
   // или через меню кампании (с подтверждением), чтобы не сбросить бой случайным кликом.
@@ -1694,9 +2075,14 @@ function bindUI() {
   // Кнопка «Колода» в шапке: посмотреть состав своей колоды в любой момент
   document.getElementById('deckBtn').onclick = () => {
     const ov = document.getElementById('deckOverlay');
-    if (ov.classList.contains('hidden')) renderDeckView();
+    if (ov.classList.contains('hidden')) renderDeckView('deck');
     else ov.classList.add('hidden');
   };
+  // Вкладки окна колоды (P2.1): состав колоды и «Летопись»
+  const deckTabDeckBtn = document.getElementById('deckTabDeck');
+  if (deckTabDeckBtn) deckTabDeckBtn.onclick = () => renderDeckView('deck');
+  const deckTabLoreBtn = document.getElementById('deckTabLore');
+  if (deckTabLoreBtn) deckTabLoreBtn.onclick = () => renderDeckView('lore');
 
   // Статические кнопки оверлеев саги
   document.getElementById('draftSkip').onclick = skipDraft;
@@ -1771,7 +2157,8 @@ function bindUI() {
         e.preventDefault();
         return;
       }
-      if (state && state.skillTarget) {
+      if (!state) return; // игра ещё не начата: показано окно «Продолжить» (P1.1)
+      if (state.skillTarget) {
         cancelSkillTarget(); // отмена режима выбора цели навыка — заряд не тратится
         e.preventDefault();
         return;
@@ -1783,6 +2170,7 @@ function bindUI() {
       }
       return;
     }
+    if (!state) return; // окно «Продолжить»: поле ещё не создано, клавиши хода не работают
     // В поле ввода и при открытом модальном окне клавиши навыков не перехватываем
     const tag = target && target.tagName ? String(target.tagName).toLowerCase() : '';
     const inField = tag === 'input' || tag === 'textarea' || tag === 'select' ||
@@ -1808,7 +2196,7 @@ function bindUI() {
 // пока оно на экране, клавиши 1–4 не должны применяться к полю боя.
 function anyOverlayOpen() {
   const ids = ['mapOverlay', 'draftOverlay', 'pickOverlay', 'campfireOverlay', 'deckOverlay',
-    'campaignOverlay', 'shopOverlay', 'resultOverlay'];
+    'campaignOverlay', 'shopOverlay', 'resultOverlay', 'continueOverlay'];
   for (const id of ids) {
     const el = document.getElementById(id);
     if (el && el.classList && !el.classList.contains('hidden')) return true;
@@ -1818,10 +2206,11 @@ function anyOverlayOpen() {
 
 
 export {
-  upgrades, meta, campaign, run as runStats, state as gameState, saveMeta, baseMaxMoves, baseMaxHp,
-  init, endTurn, victory, defeat, openShop, openMap, enterNode, startBattle, restartBattle, treasureNode, setSwapMode, onTileClick,
+  upgrades, meta, campaign, lore, run as runStats, state as gameState, saveMeta, baseMaxMoves, baseMaxHp,
+  init, boot, continueRun, newRunFromMenu, saveRunNow,
+  endTurn, victory, defeat, openShop, openMap, enterNode, startBattle, restartBattle, treasureNode, setSwapMode, onTileClick,
   pickDraftOffer, skipDraft, rerollDraft, deckTilePick, cancelPick, campfireChoice, shopReroll, smithStart,
-  purchaseOffer, useSkill, cancelSkillTarget,
+  purchaseOffer, useSkill, cancelSkillTarget, skipTutorial,
   resultAction, startNewCampaign, openCampaignMenu, closeCampaignMenu, campaignRestartClick,
   shareResult, toggleSound, bindUI,
 };
