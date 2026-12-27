@@ -50,7 +50,7 @@ import { platform } from '../platform/adapter.js';
 import {
   configureRender, render, updateUI, addLog, enemyIntro, floater, shakeBoard,
   bannerShow, bannerHide, clearBoardFocus, clearTileFlash, setBoardFocus, renderShop, renderInventory,
-  renderSoundBtn, renderResult, hideResult, hideInvTip, hidePreviewTip, showPreviewTip, sfx, totalsRow, plural,
+  bindSound, renderSoundBtn, renderResult, hideResult, hideInvTip, hidePreviewTip, showPreviewTip, sfx, totalsRow, plural,
   renderMap, renderDraft, renderPick, renderCampfire, renderDeckView, hideOverlays,
   renderCampaignMenu, hideCampaignMenu, renderTutorial, showForecastDelta, clearForecastDelta,
   renderContinueMenu, hideContinueMenu,
@@ -842,7 +842,7 @@ async function endTurn() {
       resultStr = `атака врага −${effective}`;
       addLog(`🪤 Капкан: следующая атака врага слабее на ${effective} (итого −${state.enemyAtkCut})`, 'log-me');
       floater('enemyPanel', `−${effective} атака`, 'fl-ice');
-      sfx('ice');
+      sfx('trap');
     } else if (top.type === 'thorns') {
       const spent = Math.min(effective, state.block);
       if (spent <= 0) {
@@ -902,7 +902,7 @@ async function endTurn() {
         resultStr = 'враг оглушён';
         addLog('🕸️ Сеть: враг запутался и пропустит атаку!', 'log-me');
         floater('enemyPanel', 'ОГЛУШЁН', 'fl-stun');
-        sfx('ice');
+        sfx('web');
       } else {
         resultStr = 'не сработала';
         addLog(`🕸️ Сеть: не сработала (шанс ${Math.round(MIRROR_WEB_CHANCE * 100)}%).`, 'log-me');
@@ -1604,7 +1604,7 @@ function deckTilePick(ref) {
   } else if (purpose === 'train') {
     run.deckUps[idx] = (run.deckUps[idx] || 0) + 1;
     addLog(`🔥 Тренировка: «${tileName(tileId)}» +1 к силе до конца забега (эта копия).`, 'log-me');
-    sfx('coin');
+    sfx('boost-done');
     openMap();
   } else if (purpose === 'smith') {
     const cost = smithCost();
@@ -1661,7 +1661,7 @@ function shopReroll() {
     state.shopRerolls = (state.shopRerolls || 0) + 1;
     addLog(`🔄 Прилавок обновлён (−${cost} 🪙).`, 'log-me');
   }
-  sfx('coin');
+  sfx(free ? 'swap' : 'coin');
   // перегенерация трёх неповторяющихся предложений
   state.shopOffers = rollShopOffers();
   renderShop();
@@ -1688,7 +1688,7 @@ function rerollDraft() {
   state.draft.picked = null;
   state.draft.rerolled = true;
   addLog(`🗺 Разведывательная карта: трофей обновлён (в запасе ${meta.freeRerolls}).`, 'log-me');
-  sfx('coin');
+  sfx('swap');
   renderDraft();
   updateUI();
   saveRunNow();
@@ -1821,7 +1821,7 @@ function selectRune(id) {
   state.rune = state.rune === id ? null : id;
   if (state.tutorial && !state.tutorial.resolved) finishTutorial('moved');
   state.tutorial = null;
-  sfx('move');
+  sfx('boost-charge');
   render();
   publishForecastDelta(before);
   saveRunNow();
@@ -1877,6 +1877,11 @@ function setSwapMode(on) {
 // Контекст эффекта навыка: состояние, профиль, забег, уровень и утилиты (в т.ч. shuffle из board.js).
 function skillContext(level) {
   return { state, meta, run, level, addLog, floater, shuffle };
+}
+
+function playSkillSound(id) {
+  const cues = { mend: 'heal', ward: 'block', barrier: 'block', shuffle: 'swap', aim: 'boost-charge' };
+  sfx(cues[id] || 'boost-done');
 }
 
 // Клик по плитке в режиме выбора цели: «Обмен» ждёт две плитки, «Прицел» — одну.
@@ -1945,7 +1950,7 @@ function skillTargetClick(index) {
   clearSkillTargeting();
   spendSkill(skill, level);
   addLog(`${skill.name}: ${text} (осталось ${state.skillUses[skill.id]})`, 'log-me');
-  sfx('coin');
+  playSkillSound(skill.id);
   updateUI();
   render();
   publishForecastDelta(forecastBefore);
@@ -2121,7 +2126,7 @@ function useSkill(id) {
   }
   spendSkill(skill, level);
   addLog(`${skill.name}: ${text} (осталось ${state.skillUses[skill.id]})`, 'log-me');
-  sfx('coin');
+  playSkillSound(skill.id);
   updateUI();
   render();
   publishForecastDelta(forecastBefore);
@@ -2158,7 +2163,7 @@ function toggleSound() {
   meta.sound = !meta.sound;
   saveMeta();
   renderSoundBtn();
-  if (meta.sound) sfx('coin');
+  if (meta.sound) sfx('boost-done');
 }
 
 function bindUI() {
@@ -2257,6 +2262,7 @@ function bindUI() {
   });
 
   // Кнопка звука
+  bindSound();
   document.getElementById('soundBtn').onclick = toggleSound;
   renderSoundBtn();
 

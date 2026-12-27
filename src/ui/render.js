@@ -1,3 +1,4 @@
+import { createGameAudio } from './audio.js';
 import { isAdjacent, makeTile, tileDef, isUpgradable } from '../game/board.js';
 import { inventoryDuration, goodGroup, firstShopSwapPromise } from '../game/shop.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -301,146 +302,9 @@ function addLog(msg, cls) {
   log.scrollTop = log.scrollHeight;
 }
 
-// ===== Звук (Web Audio API, без файлов): скрежет камня, звон металла, магия =====
-let audioCtx = null;
-let noiseBuf = null;
-function audio() {
-  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
-  return audioCtx;
-}
-function tone(freq, dur, type, vol, slide, when) {
-  const c = audio();
-  const t0 = c.currentTime + (when || 0);
-  const o = c.createOscillator(), g = c.createGain();
-  o.type = type || 'square';
-  o.frequency.setValueAtTime(freq, t0);
-  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t0 + dur);
-  g.gain.setValueAtTime(vol || 0.06, t0);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g); g.connect(c.destination);
-  o.start(t0); o.stop(t0 + dur + 0.02);
-}
-function noise(dur, vol, f0, f1, q, type, when) {
-  const c = audio();
-  const t0 = c.currentTime + (when || 0);
-  if (!noiseBuf) {
-    noiseBuf = c.createBuffer(1, Math.floor(c.sampleRate * 1.2), c.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  }
-  const src = c.createBufferSource(); src.buffer = noiseBuf;
-  const flt = c.createBiquadFilter(); flt.type = type || 'bandpass'; flt.Q.value = q || 0.8;
-  flt.frequency.setValueAtTime(f0, t0);
-  if (f1 && f1 !== f0) flt.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t0 + dur);
-  const g = c.createGain();
-  g.gain.setValueAtTime(vol || 0.05, t0);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  src.connect(flt); flt.connect(g); g.connect(c.destination);
-  src.start(t0); src.stop(t0 + dur + 0.02);
-}
-/* Металлический/магический звон: тон + негармонические обертоны */
-function bell(freq, dur, vol, when) {
-  [1, 2.76, 5.4, 8.93].forEach((k, i) => {
-    tone(freq * k, dur * (1 - i * 0.16), 'sine', vol / (1 + i * 1.6), 0, (when || 0) + i * 0.004);
-  });
-}
-function sfx(name, arg) {
-  if (!renderContext.meta.sound) return;
-  try {
-    audio();
-    // arg.delay — сдвиг звука в секундах (акцент крита идёт вместе с появлением числа)
-    const critWhen = arg && typeof arg.delay === 'number' ? Math.max(0, arg.delay) : 0;
-    switch (name) {
-      case 'move': // глухой скрежет камня по камню
-        noise(0.11, 0.09, 620, 180, 1.1, 'bandpass');
-        tone(86, 0.09, 'sine', 0.07, -30);
-        break;
-      case 'swap': // два скрежета + звон
-        noise(0.1, 0.08, 700, 220, 1.1, 'bandpass');
-        noise(0.12, 0.09, 500, 160, 1.1, 'bandpass', 0.09);
-        bell(660, 0.16, 0.05, 0.16);
-        break;
-      case 'hit': // тяжёлый удар + звон металла
-        noise(0.16, 0.16, 900, 140, 0.7, 'lowpass');
-        tone(130, 0.16, 'sawtooth', 0.08, -70);
-        bell(520, 0.18, 0.05);
-        break;
-      case 'crit':
-        // Акцент крита синхронизируется с числом: DOM-флоатер (GSAP) раскрывается ~0.1 с,
-        // поэтому звук можно поставить на тот же момент; в CSS/canvas-пути задержки нет.
-        noise(0.22, 0.2, 1400, 160, 0.6, 'lowpass', critWhen);
-        tone(90, 0.24, 'sawtooth', 0.1, -40, critWhen);
-        bell(880, 0.34, 0.09, critWhen);
-        bell(1174, 0.26, 0.06, critWhen + 0.05);
-        break;
-      case 'miss':
-        noise(0.18, 0.06, 400, 1400, 2, 'bandpass');
-        break;
-      case 'heal':
-        tone(523.25, 0.16, 'sine', 0.06);
-        tone(659.25, 0.16, 'sine', 0.055, 0, 0.07);
-        tone(783.99, 0.22, 'sine', 0.055, 0, 0.14);
-        break;
-      case 'block':
-        bell(300, 0.2, 0.07);
-        noise(0.06, 0.06, 2400, 1200, 1.2, 'bandpass');
-        break;
-      case 'reflect':
-        bell(988, 0.26, 0.06);
-        bell(1319, 0.3, 0.05, 0.08);
-        break;
-      case 'poison':
-        tone(190, 0.22, 'sine', 0.06, -70);
-        tone(150, 0.16, 'sine', 0.05, -40, 0.1);
-        break;
-      case 'ice':
-        noise(0.18, 0.05, 3200, 900, 1.4, 'bandpass');
-        bell(1568, 0.24, 0.045);
-        break;
-      case 'coin':
-        bell(1318, 0.14, 0.06);
-        bell(1976, 0.18, 0.05, 0.07);
-        break;
-      case 'smith': // молот по наковальне: двойной металлический удар
-        noise(0.07, 0.14, 2600, 700, 1.2, 'bandpass');
-        bell(1180, 0.22, 0.055);
-        bell(1570, 0.18, 0.04, 0.035);
-        noise(0.05, 0.1, 2200, 600, 1.2, 'bandpass', 0.11);
-        break;
-      case 'win':
-        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-          tone(f, 0.22, 'square', 0.05, 0, i * 0.12);
-          bell(f, 0.3, 0.04, i * 0.12);
-        });
-        break;
-      case 'lose':
-        [392, 311.1, 233.1, 155.6].forEach((f, i) => tone(f, 0.26, 'sawtooth', 0.055, -20, i * 0.16));
-        noise(0.6, 0.05, 300, 80, 0.6, 'lowpass', 0.1);
-        break;
-      case 'enemy':
-        noise(0.2, 0.1, 300, 120, 0.7, 'lowpass');
-        tone(98, 0.22, 'sawtooth', 0.07, 24);
-        break;
-      case 'turnEnd': // магический звон в конце хода
-        bell(523.25, 0.5, 0.05);
-        bell(783.99, 0.45, 0.04, 0.07);
-        noise(0.35, 0.03, 2400, 5200, 1.6, 'bandpass', 0.02);
-        break;
-      case 'boost-charge': { // подъём заряда по звену цепочки ↑+: восходящий блип, выше с каждым звеном
-        const step = arg && typeof arg.step === 'number' ? Math.max(0, arg.step) : 0;
-        tone(500 + step * 170, 0.09, 'square', 0.045, 150);
-        break;
-      }
-      case 'boost-done': // «заряжено»: звон-аккорд + искра
-        bell(880, 0.3, 0.06);
-        bell(1174, 0.26, 0.05, 0.06);
-        tone(1318, 0.16, 'triangle', 0.04, 0, 0.11);
-        noise(0.16, 0.03, 2800, 5200, 1.6, 'bandpass', 0.02);
-        break;
-    }
-  } catch (e) {}
-}
+const sound = createGameAudio(() => renderContext.meta.sound);
+const sfx = sound.play;
+export const bindSound = sound.bind;
 
 // ===== Канвас-эффекты: искры факелов, пыль, всплывающие числа =====
 const fx = (() => {
@@ -2008,6 +1872,7 @@ if (goldChip) {
 
 const soundBtn = document.getElementById('soundBtn');
 function renderSoundBtn() {
+  sound.sync();
   const { meta } = renderContext;
   soundBtn.innerHTML = `${ico(meta.sound ? 'sound-on' : 'sound-off')}<span>${meta.sound ? 'Звук вкл' : 'Звук выкл'}</span>`;
   soundBtn.classList.toggle('is-off', !meta.sound);

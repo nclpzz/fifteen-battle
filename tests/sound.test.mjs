@@ -54,26 +54,20 @@ function makeFakeAudio() {
     constructor() {
       this.currentTime = 5; this.state = 'running'; this.sampleRate = 44100; this.destination = {};
     }
-    resume() {}
-    createOscillator() {
+    async decodeAudioData(bytes) { return { size: bytes.byteLength }; }
+    createGain() {
       return {
-        type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-        connect() {}, stop() {},
-        start(t) { calls.push({ kind: 'tone', at: +(t - 5).toFixed(3) }); },
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        connect() {},
       };
     }
-    createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
     createBufferSource() {
       return {
-        buffer: null, connect() {}, stop() {},
-        start(t) { calls.push({ kind: 'noise', at: +(t - 5).toFixed(3) }); },
-      };
-    }
-    createBuffer() { return { getChannelData() { return new Float32Array(8); } }; }
-    createBiquadFilter() {
-      return {
-        type: '', Q: {}, connect() {},
-        frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        playbackRate: { value: 1 }, connect() {},
+        stop() { this.stopped = true; },
+        start(t, offset, duration) {
+          calls.push({ source: this, at: +(t - 5).toFixed(3), offset, duration });
+        },
       };
     }
   }
@@ -81,6 +75,7 @@ function makeFakeAudio() {
 }
 
 function setupDom({ reduceMotion = false, audio = null } = {}) {
+  const listeners = {};
   const elements = new Map();
   const timers = [];
   let nextTimer = 1;
@@ -92,7 +87,7 @@ function setupDom({ reduceMotion = false, audio = null } = {}) {
     },
     createElement(tag) { return new El(tag); },
     querySelectorAll() { return { forEach() {} }; },
-    addEventListener() {},
+    addEventListener(type, fn) { listeners[type] = fn; },
     body: new El('body'),
   };
   globalThis.window = {
@@ -113,7 +108,7 @@ function setupDom({ reduceMotion = false, audio = null } = {}) {
       entry.fn();
     }
   };
-  return { elements, timers, flushTimers };
+  return { elements, timers, flushTimers, listeners };
 }
 
 function makeBoard() {
@@ -178,27 +173,59 @@ test('зарядка цепочки: reduced-motion — без анимации,
   assert.equal(dom.timers.length, 0, 'таймеры не планируются');
 });
 
-test('акцент крита идёт вместе с числом: задержка звука и молчание при выключенном звуке', async () => {
+test('акцент крита идёт вместе с числом: задержка звука и молчание при выключенном звуке', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(new Uint8Array(8)));
   const audio = makeFakeAudio();
   setupDom({ audio });
   const render = await loadRender('snd-crit');
   render.configureRender({ meta: { sound: true }, state: {}, run: {} });
-  render.sfx('hit');
-  const hitCalls = audio.calls.slice();
+  await render.sfx('hit');
+  const hitCalls = audio.calls.filter(c => !c.source.loop);
   assert.ok(hitCalls.length > 0, 'обычный удар звучит сразу');
   assert.ok(Math.min(...hitCalls.map(c => c.at)) === 0, 'обычный удар начинается в момент звука');
   assert.ok(hitCalls.every(c => c.at < 0.05), 'у обычного удара нет задержки акцента');
 
   audio.calls.length = 0;
-  render.sfx('crit', { delay: 0.1 });
+  await render.sfx('crit', { delay: 0.1 });
   assert.ok(audio.calls.length > 0, 'крит звучит');
   assert.ok(audio.calls.every(c => c.at >= 0.1 - 1e-9), 'акцент крита сдвинут на момент появления числа');
   assert.ok(audio.calls.some(c => Math.abs(c.at - 0.1) < 1e-9), 'основной акцент на 0.1 с');
 
   audio.calls.length = 0;
   render.configureRender({ meta: { sound: false }, state: {}, run: {} });
-  render.sfx('crit', { delay: 0.1 });
-  render.sfx('boost-done');
-  render.sfx('boost-charge', { step: 2 });
+  await render.sfx('crit', { delay: 0.1 });
+  await render.sfx('boost-done');
+  await render.sfx('boost-charge', { step: 2 });
   assert.equal(audio.calls.length, 0, 'при выключенном звуке ничего не планируется');
+});
+test('один фоновый цикл, смена записей и остановка всех звуков при скрытии и выключении', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(new Uint8Array(8)));
+  const audio = makeFakeAudio();
+  const { listeners } = setupDom({ audio });
+  const render = await loadRender('snd-loop');
+  const meta = { sound: true };
+  render.configureRender({ meta });
+  render.bindSound();
+  assert.equal(audio.calls.length, 0);
+  listeners.pointerdown();
+  listeners.keydown();
+  for (let i = 0; i < 3; i++) await render.sfx('move');
+  const loops = () => audio.calls.filter(c => c.source.loop && !c.source.stopped);
+  assert.equal(loops().length, 1);
+  assert.equal(new Set(audio.calls.filter(c => !c.source.loop).map(c => c.offset)).size, 3);
+  await render.sfx('crit', { delay: 0.1 });
+  document.hidden = true;
+  listeners.visibilitychange();
+  assert.ok(audio.calls.every(c => c.source.stopped), 'включая отложенный крит');
+  const before = audio.calls.length;
+  await render.sfx('move');
+  assert.equal(audio.calls.length, before);
+  document.hidden = false;
+  listeners.visibilitychange();
+  await render.sfx('hit');
+  assert.equal(loops().length, 1);
+  meta.sound = false;
+  render.renderSoundBtn();
+  assert.ok(audio.calls.every(c => c.source.stopped));
+  assert.equal(fetch.mock.callCount(), 2, 'эффекты и фон загружаются по одному разу');
 });
