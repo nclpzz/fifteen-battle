@@ -1,29 +1,29 @@
-// Начало и длительность в секундах внутри audio/effects.wav.
+// Начало и длительность в секундах внутри audio/arcade.wav.
 // Между эффектами оставлено 30 мс тишины.
 const clips = {
-  move0: [0.00, 0.33],
-  move1: [0.36, 0.33],
-  move2: [0.72, 0.33],
-  swap: [1.08, 1.30],
-  hit0: [2.41, 0.41],
-  hit1: [2.85, 0.71],
-  crit: [3.59, 0.90],
-  enemy: [4.52, 0.57],
-  block: [5.12, 0.70],
-  miss: [5.85, 0.26],
-  poison: [6.14, 0.87],
-  heal: [7.04, 1.40],
-  ice: [8.47, 1.00],
-  trap: [9.50, 0.37],
-  web: [9.90, 0.73],
-  reflect: [10.66, 1.25],
-  coin: [11.94, 0.52],
-  smith: [12.49, 0.96],
-  'boost-charge': [13.48, 0.37],
-  'boost-done': [13.88, 0.78],
-  turnEnd: [14.69, 1.67],
-  win: [16.39, 3.18],
-  lose: [19.60, 1.92],
+  move0: [0.00, 0.21],
+  move1: [0.24, 0.19],
+  move2: [0.46, 0.22],
+  swap: [0.71, 0.30],
+  hit0: [1.04, 0.34],
+  hit1: [1.41, 0.38],
+  crit: [1.82, 0.51],
+  enemy: [2.36, 0.40],
+  block: [2.79, 0.38],
+  miss: [3.20, 0.31],
+  heal: [3.54, 0.75],
+  ice: [4.32, 0.68],
+  trap: [5.03, 0.24],
+  web: [5.30, 0.52],
+  reflect: [5.85, 0.49],
+  coin: [6.37, 0.35],
+  smith: [6.75, 0.59],
+  turnEnd: [7.37, 0.38],
+  win: [7.78, 1.72],
+  lose: [9.53, 1.97],
+  poison: [11.53, 0.87],
+  'boost-charge': [12.43, 0.37],
+  'boost-done': [12.83, 0.78],
 };
 
 async function loadFile(name) {
@@ -37,7 +37,8 @@ async function loadFile(name) {
 }
 
 export function createGameAudio(isEnabled) {
-  let context, effectsFile, effects, ambience, loop;
+  let context, effectsFile, effects, music, loop;
+  let musicOffset = 0;
   let generation = 0;
   let moves = 0, hits = 0;
   const playing = new Set();
@@ -53,7 +54,7 @@ export function createGameAudio(isEnabled) {
     }
   }
 
-  function startAmbience(buffer) {
+  function startMusic(buffer) {
     if (!buffer || loop || !audible()) return;
     const source = context.createBufferSource();
     const volume = context.createGain();
@@ -62,9 +63,10 @@ export function createGameAudio(isEnabled) {
     source.connect(volume);
     volume.connect(context.destination);
     volume.gain.setValueAtTime(0, context.currentTime);
-    volume.gain.linearRampToValueAtTime(0.075, context.currentTime + 1.5);
-    source.start(context.currentTime);
-    loop = { source, volume };
+    volume.gain.linearRampToValueAtTime(0.087, context.currentTime + 1.5);
+    const startedAt = context.currentTime;
+    source.start(startedAt, musicOffset);
+    loop = { source, volume, startedAt };
   }
 
   function silence() {
@@ -73,6 +75,8 @@ export function createGameAudio(isEnabled) {
     playing.clear();
     if (loop) {
       const now = context.currentTime;
+      // После паузы продолжаем с того же такта.
+      musicOffset = (musicOffset + now - loop.startedAt) % loop.source.buffer.duration;
       loop.volume.gain.cancelScheduledValues(now);
       loop.volume.gain.setTargetAtTime(0, now, 0.008);
       loop.source.stop(now + 0.04);
@@ -91,9 +95,9 @@ export function createGameAudio(isEnabled) {
       } catch {
         return;
       }
-      effects = decode(effectsFile ?? loadFile('effects.wav'));
-      ambience = decode(loadFile('keep.mp3'));
-      ambience.then(startAmbience);
+      effects = decode(effectsFile ?? loadFile('arcade.wav'));
+      music = decode(loadFile('castle.mp3'));
+      music.then(startMusic);
     }
     if (context.state === 'suspended' || context.state === 'interrupted') {
       context.resume().catch(() => {});
@@ -102,12 +106,12 @@ export function createGameAudio(isEnabled) {
 
   function sync() {
     if (!audible()) return silence();
-    if (context) ambience.then(startAmbience);
+    if (context) music.then(startMusic);
   }
 
   function bind() {
     if (!window.AudioContext && !window.webkitAudioContext) return;
-    if (isEnabled()) effectsFile ??= loadFile('effects.wav');
+    if (isEnabled()) effectsFile ??= loadFile('arcade.wav');
     document.addEventListener('pointerdown', activate, true);
     document.addEventListener('keydown', activate, true);
     document.addEventListener('visibilitychange', sync);

@@ -54,7 +54,7 @@ function makeFakeAudio() {
     constructor() {
       this.currentTime = 5; this.state = 'running'; this.sampleRate = 44100; this.destination = {};
     }
-    async decodeAudioData(bytes) { return { size: bytes.byteLength }; }
+    async decodeAudioData(bytes) { return { size: bytes.byteLength, duration: 76 }; }
     createGain() {
       return {
         gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
@@ -63,7 +63,7 @@ function makeFakeAudio() {
     }
     createBufferSource() {
       return {
-        playbackRate: { value: 1 }, connect() {},
+        context: this, playbackRate: { value: 1 }, connect() {},
         stop() { this.stopped = true; },
         start(t, offset, duration) {
           calls.push({ source: this, at: +(t - 5).toFixed(3), offset, duration });
@@ -214,6 +214,7 @@ test('один фоновый цикл, смена записей и остан�
   assert.equal(loops().length, 1);
   assert.equal(new Set(audio.calls.filter(c => !c.source.loop).map(c => c.offset)).size, 3);
   await render.sfx('crit', { delay: 0.1 });
+  loops()[0].source.context.currentTime += 81;
   document.hidden = true;
   listeners.visibilitychange();
   assert.ok(audio.calls.every(c => c.source.stopped), 'включая отложенный крит');
@@ -224,6 +225,7 @@ test('один фоновый цикл, смена записей и остан�
   listeners.visibilitychange();
   await render.sfx('hit');
   assert.equal(loops().length, 1);
+  assert.equal(loops()[0].offset, 5, 'музыка продолжается с учётом уже сыгранного цикла');
   meta.sound = false;
   render.renderSoundBtn();
   assert.ok(audio.calls.every(c => c.source.stopped));

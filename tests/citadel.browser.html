@@ -87,7 +87,9 @@ try {
       ui.updateUI();
       const img = el('enemyPortrait').querySelector('img');
       await checkImage(img);
-      check(img.src.endsWith('/img/' + e.id + '_pixel.png'), e.id);
+      const portraitUrl = new URL(img.src);
+      check(portraitUrl.pathname.endsWith('/img/' + e.id + '_pixel.png'), e.id);
+      check(portraitUrl.searchParams.has('v'), 'Версия портрета ' + e.id);
       check(w.getComputedStyle(img).imageRendering === 'pixelated', 'Пиксели ' + e.id);
       audit();
     }

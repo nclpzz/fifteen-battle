@@ -1458,7 +1458,7 @@ function updateHpBar(fillId, textId, hp, maxHp, side) {
 }
 
 // Один и тот же PNG используется в бою и в бестиарии.
-const portraits = new Map(ENEMIES.map(({ id }) => [id, 'img/' + id + '_pixel.png']));
+const portraits = new Map(ENEMIES.map(({ id }) => [id, 'img/' + id + '_pixel.png?v=ba09502']));
 
 function updateEnemyPortrait(enemy) {
   const portrait = document.getElementById('enemyPortrait');
