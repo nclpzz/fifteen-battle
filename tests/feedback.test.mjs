@@ -104,10 +104,10 @@ test('итоги: фактические HP и щит врага, причина
   assert.match(enemyLine, /Враг:/);
   assert.match(enemyLine, /осталось \d+\/\d+ HP/, 'показаны фактические HP врага');
   assert.match(enemyLine, /щит 2/, 'показан щит врага');
-  assert.match(document.getElementById('resultReason').textContent, /Яд и удары|сильнее/i, 'причина поражения');
+  assert.match(document.getElementById('resultReason').textContent, /Смертельный удар нанёс враг/, 'причина поражения');
   assert.match(document.getElementById('resultDeck').textContent, /Колода сохранена/, 'колода сохранена при повторе');
   assert.match(document.getElementById('resultDeck').textContent, /15 плиток/);
-  assert.match(document.getElementById('resultRestart').innerHTML, /Продолжить/, 'кнопка повтора');
+  assert.match(document.getElementById('resultRestart').innerHTML, /Повторить бой/, 'кнопка повтора');
 
   // ноль жизней → только завершение кампании, без обещания сохранённой колоды
   const zero = await dieWithLives(1);

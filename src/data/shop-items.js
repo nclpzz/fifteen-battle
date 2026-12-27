@@ -46,7 +46,7 @@ const RUN = 'до конца забега';
 export const SHOP_GOODS = [
   // ===== Пассивные улучшения (уровневые, у каждого есть предел maxLv) =====
   { id: 'sharpen', name: '🛠 Заточка', group: 'upgrade', costs: [9, 15, 22, 30], maxLv: 4,
-    lvText: () => `+1 к силе случайной боевой плитки из колоды (${RUN})`,
+    lvText: () => `+1 к силе случайного оружия (${RUN})`,
     apply({ upgrades, meta, rnd, addLog, run }) {
       // Цель — КОНКРЕТНАЯ копия боевой плитки из колоды забега: две копии одного id
       // качаются независимо (как у кузнеца). Фолбэк — типовая заточка из каталога.
@@ -72,34 +72,34 @@ export const SHOP_GOODS = [
       return `«${nm}» +1 к силе (${RUN})`;
     } },
   { id: 'temper', name: '🛡 Укрепление', group: 'upgrade', costs: [7, 16, 27, 40], maxLv: 4,
-    lvText: lv => `плитка «Щит» +${TEMPER_BONUS[lv - 1]} к силе (${RUN})`,
+    lvText: lv => `«Щит» +${TEMPER_BONUS[lv - 1]} к силе (${RUN})`,
     apply({ upgrades, meta, addLog }, lv) {
       const total = TEMPER_BONUS[lv - 1]; // итог уровня, а не дельта: описание и эффект совпадают
       upgrades.shield = total;
       meta.upgrades.shield = total;
-      addLog(`🛡 Укрепление ур.${lv}: плитка «Щит» +${total} к силе`, 'log-me');
-      return `плитка «Щит» +${total} к силе (${RUN})`;
+      addLog(`🛡 Укрепление ур.${lv}: «Щит» +${total} к силе`, 'log-me');
+      return `«Щит» +${total} к силе (${RUN})`;
     } },
   { id: 'venom', name: '⚗️ Яд', group: 'upgrade', costs: [9, 15, 22, 30], maxLv: 4,
-    lvText: lv => `плитка «Яд» +${lv} к силе: яд врага +${lv} в ход (${RUN})`,
+    lvText: lv => `«Яд» наносит на ${lv} больше урона за ход (${RUN})`,
     apply({ upgrades, meta, addLog }, lv) {
       upgrades.poison = lv; // уровень = итоговая прибавка к силе плитки «Яд»
       meta.upgrades.poison = lv;
       addLog(`⚗️ Яд ур.${lv}: плитка «Яд» +${lv} к силе`, 'log-me');
-      return `плитка «Яд» +${lv} к силе: яд +${lv}/ход (${RUN})`;
+      return `«Яд» наносит на ${lv} больше урона за ход (${RUN})`;
     } },
   { id: 'sandglass', name: '⏳ Песочные часы', group: 'upgrade', costs: [19, 30, 43], maxLv: 3,
     lvText: lv => {
       const total = levelBonus(lv);
-      return `+${total} ${plural(total, 'сдвиг', 'сдвига', 'сдвигов')} в каждом бою (${RUN})`;
+      return `+${total} ${plural(total, 'сдвиг', 'сдвига', 'сдвигов')} за ход (${RUN})`;
     },
     apply({ state, addLog }, lv) {
       const total = levelBonus(lv);
       const gain = total - levelBonus(lv - 1);
       state.maxMoves += gain;
       state.movesLeft += gain;
-      addLog(`⏳ Песочные часы ур.${lv}: теперь у вас на ${total} ${plural(total, 'сдвиг', 'сдвига', 'сдвигов')} больше в каждом бою`, 'log-me');
-      return `+${total} ${plural(total, 'сдвиг', 'сдвига', 'сдвигов')} в каждом бою (${RUN})`;
+      addLog(`⏳ Песочные часы ур.${lv}: +${total} ${plural(total, 'сдвиг', 'сдвига', 'сдвигов')} за ход`, 'log-me');
+      return `+${total} ${plural(total, 'сдвиг', 'сдвига', 'сдвигов')} за ход (${RUN})`;
     } },
   { id: 'heart', name: '❤️ Сердце гиганта', group: 'upgrade', costs: [22, 36, 54], maxLv: 3,
     lvText: () => `+${HEART_HP_BONUS} к макс. HP и лечит на ${HEART_HP_BONUS} (${RUN})`,
@@ -118,10 +118,10 @@ export const SHOP_GOODS = [
       return `+${meta.luck} 🪙 к награде за победу (${RUN})`;
     } },
   { id: 'crit', name: '🎯 Меткость', group: 'upgrade', costs: [12, 22, 32, 47], maxLv: 4,
-    lvText: lv => `+${critChancePercent(lv) - critChancePercent(0)}% к шансу крита (итого ${critChancePercent(lv)}%, ${RUN})`,
+    lvText: lv => `Шанс крита +${critChancePercent(lv) - critChancePercent(0)}% (всего ${critChancePercent(lv)}%)`,
     apply({ addLog }, lv) {
       addLog(`🎯 Меткость ур.${lv}: шанс крита теперь ${critChancePercent(lv)}%`, 'log-me');
-      return `+${critChancePercent(lv) - critChancePercent(0)}% к шансу крита (итого ${critChancePercent(lv)}%, ${RUN})`;
+      return `Шанс крита +${critChancePercent(lv) - critChancePercent(0)}% (всего ${critChancePercent(lv)}%)`;
     } },
   { id: 'armor', name: '🪖 Доспех', group: 'upgrade', costs: [11, 20, 31], maxLv: 3,
     lvText: lv => {
@@ -147,7 +147,7 @@ export const SHOP_GOODS = [
       return `+${ELIXIR_HP_BONUS} макс. HP (${RUN}) и лечение на ${ELIXIR_HP_BONUS}`;
     } },
   { id: 'fullheal', name: '🧪 Полное лечение', group: 'consumable', cost: 12,
-    desc: 'Восстанавливает всё HP',
+    desc: 'Полностью восстанавливает здоровье',
     apply({ state, addLog, floater }) {
       const h = state.playerMaxHp - state.playerHp;
       state.playerHp = state.playerMaxHp;
@@ -156,12 +156,12 @@ export const SHOP_GOODS = [
       return h > 0 ? `HP восстановлены (+${h})` : 'HP уже полны';
     } },
   { id: 'scout', name: '🗺 Разведывательная карта', group: 'consumable', cost: 13,
-    desc: `+${SCOUT_REROLLS} бесплатный реролл трофея или прилавка (запас до ${SHOP_CONFIG.maxFreeRerolls})`,
+    desc: `Бесплатно обнови награду или товары. Можно хранить до ${SHOP_CONFIG.maxFreeRerolls} карт.`,
     limit: meta => (meta.freeRerolls || 0) < SHOP_CONFIG.maxFreeRerolls,
     apply({ meta, addLog }) {
       meta.freeRerolls = (meta.freeRerolls || 0) + SCOUT_REROLLS;
-      addLog(`🗺 Разведывательная карта: бесплатных рероллов в запасе ${meta.freeRerolls}`, 'log-me');
-      return `+${SCOUT_REROLLS} бесплатный реролл трофея/прилавка (в запасе ${meta.freeRerolls})`;
+      addLog(`🗺 Разведывательная карта: бесплатных обновлений ${meta.freeRerolls}`, 'log-me');
+      return `Обновляет награду или товары бесплатно.`;
     } },
   // ===== Реликвии (уникальные, с компромиссом; покупаются один раз за забег) =====
   { id: 'pact', name: '🩸 Кровавый пакт', group: 'relic', unique: true, rare: true, cost: 24,
@@ -175,14 +175,14 @@ export const SHOP_GOODS = [
       return `боевые плитки +${PACT_ATTACK_BONUS} (${RUN}), −${PACT_HP_PENALTY} макс. HP`;
     } },
   { id: 'charm', name: '🧿 Оберег', group: 'relic', unique: true, rare: true, cost: 21,
-    desc: `Проклятия не ослабляют ваши плитки (но цепочку ↑+ всё равно рвут). Минус: −${CHARM_REWARD_PENALTY} 🪙 к награде за победу.`,
+    desc: `Проклятия только прерывают цепочку ↑+. Минус: −${CHARM_REWARD_PENALTY} 🪙 к награде за победу.`,
     apply({ meta, addLog }) {
       meta.rareBought.charm = true;
       addLog(`🧿 Оберег: проклятия не ослабляют плитки, но награда −${CHARM_REWARD_PENALTY} 🪙`, 'log-me');
       return `проклятия не ослабляют плитки (${RUN}), −${CHARM_REWARD_PENALTY} 🪙 к награде`;
     } },
   { id: 'greed', name: '👑 Корона жадности', group: 'relic', unique: true, rare: true, cost: 18,
-    desc: `+${GREED_REWARD_BONUS} 🪙 к награде за победу. Минус: −${GREED_MOVES_PENALTY} сдвиг в каждом бою.`,
+    desc: `+${GREED_REWARD_BONUS} 🪙 к награде за победу. Минус: −${GREED_MOVES_PENALTY} сдвиг за ход.`,
     apply({ state, meta, addLog }) {
       meta.rareBought.greed = true;
       state.maxMoves = Math.max(MIN_MAX_MOVES, state.maxMoves - GREED_MOVES_PENALTY);
@@ -191,35 +191,35 @@ export const SHOP_GOODS = [
       return `+${GREED_REWARD_BONUS} 🪙 к награде (${RUN}), −${GREED_MOVES_PENALTY} сдвиг`;
     } },
   { id: 'phoenix', name: '🪶 Перо Феникса', group: 'relic', unique: true, rare: true, cost: 29,
-    desc: `Один раз за бой смертельный удар оставляет 1 HP. Минус: награда за этот бой −${PHOENIX_REWARD_PENALTY} 🪙.`,
+    desc: `Раз за бой спасает с 1 HP. Минус: −${PHOENIX_REWARD_PENALTY} 🪙 за спасение.`,
     apply({ meta, addLog }) {
       meta.rareBought.phoenix = true;
       addLog(`🪶 Перо Феникса: смерть отступит один раз в каждом бою (награда за такой бой −${PHOENIX_REWARD_PENALTY} 🪙)`, 'log-me');
       return `возрождение с 1 HP раз за бой (${RUN}); награда за спасённый бой −${PHOENIX_REWARD_PENALTY} 🪙`;
     } },
   { id: 'alchemist', name: '⚗️ Алхимик', group: 'relic', unique: true, rare: true, cost: 24,
-    desc: `Лечащие плитки (Лечение, Зелье, Мясо, Травы) +${ALCHEMIST_HEAL_BONUS} к силе. Минус: боевые плитки −${ALCHEMIST_ATTACK_PENALTY} к силе.`,
+    desc: `Лечение от плиток +${ALCHEMIST_HEAL_BONUS} HP. Минус: оружие теряет ${ALCHEMIST_ATTACK_PENALTY} силы.`,
     apply({ meta, addLog }) {
       meta.rareBought.alchemist = true;
       addLog(`⚗️ Алхимик: лечащие плитки +${ALCHEMIST_HEAL_BONUS} к силе, боевые −${ALCHEMIST_ATTACK_PENALTY}`, 'log-me');
       return `лечащие плитки +${ALCHEMIST_HEAL_BONUS} (${RUN}), боевые плитки −${ALCHEMIST_ATTACK_PENALTY}`;
     } },
   { id: 'talisman', name: '🪬 Защитный талисман', group: 'relic', unique: true, rare: true, cost: 26,
-    desc: `Первый удар врага в каждом бою слабее на ${TALISMAN_ABSORB}. Минус: лечащие плитки −${TALISMAN_HEAL_PENALTY} к силе.`,
+    desc: `Первый удар врага слабее на ${TALISMAN_ABSORB}. Минус: лечение от плиток −${TALISMAN_HEAL_PENALTY} HP.`,
     apply({ meta, addLog }) {
       meta.rareBought.talisman = true;
       addLog(`🪬 Защитный талисман: первый удар врага в бою слабее на ${TALISMAN_ABSORB}, но лечащие плитки −${TALISMAN_HEAL_PENALTY}`, 'log-me');
       return `первый удар врага в бою −${TALISMAN_ABSORB} урона (${RUN}), лечащие плитки −${TALISMAN_HEAL_PENALTY}`;
     } },
   { id: 'compass', name: '🧭 Рунический компас', group: 'relic', unique: true, rare: true, cost: 26,
-    desc: `Самая сильная цепочка ↑+ в верхнем ряду усиливается на +${COMPASS_BOOST_BONUS}. Минус: остальные цепочки ↑+ слабее на ${COMPASS_OTHER_PENALTY}.`,
+    desc: `Лучшая цепочка ↑+ даёт ещё +${COMPASS_BOOST_BONUS}. Минус: прочие цепочки теряют ${COMPASS_OTHER_PENALTY} силы.`,
     apply({ meta, addLog }) {
       meta.rareBought.compass = true;
       addLog(`🧭 Рунический компас: самая сильная цепочка ↑+ +${COMPASS_BOOST_BONUS}, остальные −${COMPASS_OTHER_PENALTY}`, 'log-me');
       return `самая сильная цепочка ↑+ +${COMPASS_BOOST_BONUS}, остальные цепочки −${COMPASS_OTHER_PENALTY} (${RUN})`;
     } },
   { id: 'seal', name: '🏅 Трофейная печать', group: 'relic', unique: true, rare: true, cost: 21,
-    desc: `+${SEAL_ELITE_BONUS} 🪙 за элиту и +${SEAL_BOSS_BONUS} 🪙 за босса. Минус: обычные бои платят на ${SEAL_BATTLE_PENALTY} 🪙 меньше.`,
+    desc: `+${SEAL_ELITE_BONUS} 🪙 за элиту и +${SEAL_BOSS_BONUS} 🪙 за босса. Минус: −${SEAL_BATTLE_PENALTY} 🪙 за обычный бой.`,
     apply({ meta, addLog }) {
       meta.rareBought.seal = true;
       addLog(`🏅 Трофейная печать: +${SEAL_ELITE_BONUS} 🪙 за элиту, +${SEAL_BOSS_BONUS} 🪙 за босса, обычные бои −${SEAL_BATTLE_PENALTY} 🪙`, 'log-me');

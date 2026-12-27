@@ -97,6 +97,9 @@ export function stateRecord(state) {
     ? state.grid.indexOf(state.tempCurse.curseTile) : -1;
   return {
     grid: gridRecord(state.grid),
+    pinIndex: state.pin ? state.grid.indexOf(state.pin) : -1,
+    rune: state.rune || null,
+    runeXP: { ...state.runeXP },
     movesLeft: state.movesLeft || 0,
     maxMoves: state.maxMoves || 0,
     playerHp: state.playerHp || 0,

@@ -1,0 +1,296 @@
+/* Арена. Тематические панели, кнопки и рамки берём из styles.css. */
+:root {
+  --tile:clamp(58px,min((100dvh - 388px)/4,(100vw - 680px)/4),114px);
+  --body-size:clamp(17px,2vh,20px);
+  --note-size:clamp(16px,1.85vh,18px);
+  --ink-dim:#cfbfa7;
+}
+body { background:#10111b; font:550 var(--body-size)/1.18 var(--font-ui) }
+body::before {
+  inset:-32px;
+  background:url('img/moonkeep.png') center/100% 100% no-repeat;
+  opacity:1;mix-blend-mode:normal;image-rendering:auto;
+  filter:blur(18px) brightness(.72) saturate(.8)
+}
+body::after {
+  background:radial-gradient(ellipse at 50% 46%,transparent 48%,#09061236 73%,#07051099),var(--arena-tint,transparent)
+}
+body:has(#app[data-arena="boss"])::after {--arena-tint:#71111f45}
+body:has(#app[data-arena="elite"])::after {--arena-tint:#4b1c6245}
+.torches {display:none}
+.arena-viewport {min-width:1120px;overflow:clip}
+#app {max-width:1430px;gap:7px;padding:10px 20px}
+.hud {padding:2px 12px;grid-template-columns:1fr 224px 1fr}
+.logo {justify-self:center;padding:0 14px 1px}
+.logo-text .l1 {font-size:29px}
+.logo-text .l2 {font-size:17px;letter-spacing:5px}
+.hud-side {gap:7px}
+.hud-chip,.btn-hud {height:37px;padding:0 9px;gap:5px}
+.hud-chip b,.meta-item b,.fighter-meta,.stat-row b,.tile .power,.tile .boost-note {
+  font-family:var(--font-title);font-weight:750;font-variant-numeric:tabular-nums
+}
+.hud-chip b {font-size:21px}
+.hud-chip span,.btn-hud {font-size:18px}
+.stage {grid-template-columns:minmax(266px,286px) auto minmax(266px,286px);gap:clamp(12px,1.5vw,26px)}
+.side-col {width:100%;gap:12px;padding-top:4px}
+.pin-card,.rune-card {
+  border:7px solid transparent;border-image:var(--ui-panel-riveted) 7 fill / 7px stretch;
+  box-shadow:0 5px #09070b75
+}
+.fighter,.panel {padding:8px 11px}
+.fighter-art {height:clamp(108px,17vh,190px)}
+.fighter .sprite-wrap {z-index:1}
+.hero .aura {background:radial-gradient(closest-side,#bb998463,transparent);height:100%;width:85%;animation:none}
+.fighter.enemy .fighter-sprite {height:clamp(98px,16vh,186px);max-width:226px;object-fit:contain;object-position:center bottom}
+/* 32×36. Целое увеличение исключает разную ширину пикселей. */
+.fighter.hero .fighter-sprite {height:144px;image-rendering:pixelated}
+.hero .sprite-breathe {animation:none}
+.hero .fighter-sprite {filter:drop-shadow(0 4px #0e0911)}
+#heroSprite[data-robe="1"] {filter:hue-rotate(193deg)}
+#heroSprite[data-robe="2"] {filter:hue-rotate(-50deg)}
+#heroSprite[data-robe="3"] {filter:sepia(.85) saturate(2.3) brightness(1.3)}
+.fighter-name,.fighter.enemy .fighter-name {justify-content:center;font-size:23px}
+.fighter-meta {font-size:18px;line-height:1}
+.fighter .tags:not(:has(:not(.hidden))) {display:none}
+.fighter .tags {gap:3px}
+.fighter.enemy:has(.enemy-tip:not(.hidden)) {z-index:5}
+.enemy-tip {position:absolute;top:100%;left:-7px;right:-7px;z-index:6;border:7px solid transparent;border-image:var(--ui-panel-dark) 7 fill;border-radius:0;box-shadow:0 4px #09070b90}
+#runeTip {text-align:right}
+.fighter .block-tag {padding:0 3px;gap:3px;white-space:nowrap}
+.fighter .tags:has(.block-tag:not(.hidden) ~ .block-tag:not(.hidden)) {max-height:54px;overflow-y:auto}
+.fighter .block-tag {font-size:16px;font-weight:600;line-height:1}
+#enemyTitle {font-size:clamp(18px,1.55vw,23px);text-align:center}
+.fighter.enemy .atk-chip {font:700 18px/1 var(--font-title)}
+.fighter.enemy .atk-chip .ico {width:15px;height:15px}
+#app[data-arena="boss"] .fighter.enemy .aura {background:radial-gradient(closest-side,#ff724599,transparent)}
+.summary-title,.panel h3 {
+  font:700 21px/1.1 var(--font-title);color:var(--gold);letter-spacing:.8px;text-transform:uppercase;
+  display:flex;align-items:center;gap:6px;margin:0 0 5px;
+}
+.panel h3 small,#runeTip {margin-left:auto;font:550 var(--note-size)/1 var(--font-ui);color:#e5d4b7;letter-spacing:0;text-transform:none}
+.summary-hint,.stat-row em,.inv-list .inv-grid,.inv-empty:has(+ .inv-promise) {display:none}
+.stat-row {gap:4px;min-height:30px;font-size:var(--body-size);color:#f2e3cb;border-bottom:1px solid #514439}
+.stat-row .tip-src {border:none;flex-wrap:nowrap;white-space:nowrap}
+.stat-row b {font-size:23px}
+.stat-delta {font-size:16px;font-weight:700}
+#finisher {margin-top:5px;color:#e5d4b7}
+#finisher.lethal,.kept {color:#94e9ac}
+.backpack {order:3;gap:0}
+.inv-list {max-height:90px;overflow:auto}
+.inv-list .inv-promise,.inv-empty {background:none;border:0;padding:0;margin:0;font-size:var(--body-size);color:var(--ink);line-height:1.15}
+.inv-slot:not(.inv-slot-empty) {height:40px;width:40px}
+.inv-slot .inv-count {font-size:15px;font-weight:700}
+#runeChoices {display:grid;gap:4px}
+.rune-choice {
+  --accent:#ffac84;display:grid;grid-template-columns:28px 1fr;align-items:center;text-align:left;
+  color:#f5ead4;border:6px solid transparent;border-image:var(--ui-bar-dark) 6 fill;
+  padding:3px 5px;cursor:pointer
+}
+.rune-choice.guard {--accent:#96cfff}
+.rune-choice.moon {--accent:#e5b1ff}
+.rune-choice .ico {font-size:19px}
+.rune-choice strong {display:flex;gap:5px;align-items:baseline;font:700 20px/1 var(--font-title)}
+.rune-choice small {font:550 16px/1 var(--font-ui);color:#dacbb5;margin-left:auto}
+.rune-choice span span {display:block;font:550 var(--note-size)/1.07 var(--font-ui);color:#e3d5c1;margin-top:2px}
+.rune-choice b {font-size:17px;font-weight:700;color:var(--accent)}
+.rune-choice.ready strong {color:var(--accent)}
+.rune-choice:hover:enabled {filter:brightness(1.2)}
+.rune-choice[aria-pressed=true] {border-image-source:var(--ui-bar-gold-brown)}
+.rune-choice[aria-pressed=true].ready strong::after {content:"✓";color:var(--emerald)}
+.board-meta {font:700 19px var(--font-title);justify-content:space-between;padding:0;gap:4px}
+.meta-item {flex:1;justify-content:center;padding:0 5px}
+.meta-item b {font-size:21px}
+.board-wrap {gap:9px}
+.board-row-label {font:750 15px/15px var(--font-title);text-transform:uppercase}
+.tile .power,.tile .boost-note {font-size:clamp(17px,2.55vh,27px);line-height:1;padding:0 4px 2px;bottom:1px;background:#171115;border-radius:0}
+.tile .power {right:1px}
+.tile .boost-note {left:1px}
+.tile-face-fallback {border:5px solid transparent;border-image:var(--ui-slot-brown) 5 fill}
+.tile-face-fallback::before {
+  position:absolute;content:attr(data-name);left:15%;right:15%;top:0;text-align:center;
+  background:#c7a278;color:#1c1416;border:2px solid #221a1c;
+  text-transform:uppercase;font:850 calc(var(--tile)*.15)/1 var(--font-title);
+}
+.tile .tile-px svg {margin-top:12%;height:63%;width:63%}
+.tile.attuned {outline:2px solid #c987ff;outline-offset:1px}
+.tile.pinned::before {content:'◆';background:#126380;color:#a6ffff;clip-path:none;height:20px;width:20px;line-height:18px;text-align:center;border:1px solid #7ef4ff}
+.tile.teach-move {outline:3px solid #ffe180;outline-offset:1px}
+.tutorial-hint:not(.hidden):has(.tutorial-skip) {
+  outline:2px solid #ffcc68;
+  box-shadow:0 4px #100b0d99,0 0 12px #ffb54355
+}
+@media (prefers-reduced-motion:no-preference) {
+  .tutorial-hint:not(.hidden):has(.tutorial-skip) {animation:hintPulse 2.2s ease-in-out infinite}
+  .rune-choice[aria-pressed=true].ready .ico {animation:runeGlow 2.6s ease-in-out infinite}
+  .fighter.enemy .fighter-art::before,.fighter.enemy .fighter-art::after {
+    content:"";position:absolute;bottom:6%;left:50%;width:3px;height:3px;pointer-events:none;
+    background:#ffcd7a;box-shadow:-78px -2px #ffbf66,61px -9px #ff8844,84px -3px #ffc86e,-49px -12px #ff7944;
+    animation:enemySparks 3.8s linear infinite
+  }
+  .fighter.enemy .fighter-art::after {animation-delay:-2s;animation-duration:4.7s;left:46%;width:2px;height:2px}
+}
+@keyframes hintPulse {
+  0%,100% {outline-color:#ffcb6266}
+  50% {outline-color:#ffe199;box-shadow:0 4px #100b0d99,0 0 16px #ffb54399}
+}
+@keyframes runeGlow {
+  0%,100% {filter:drop-shadow(0 0 1px var(--accent))}
+  50% {filter:drop-shadow(0 0 5px var(--accent)) brightness(1.2)}
+}
+@keyframes enemySparks {
+  0% {opacity:0;transform:translate(0,0)}
+  26% {opacity:.8;transform:translate(4px,-15px)}
+  72% {opacity:.42;transform:translate(-4px,-40px)}
+  100% {opacity:0;transform:translate(2px,-58px)}
+}
+.tutorial-hint {top:-57px;min-width:100%;padding:0 7px;justify-content:center;font-size:var(--body-size);line-height:1.12}
+.tutorial-skip {font-size:16px;line-height:1;padding:1px 6px}
+.skill-strip {margin-top:3px}
+.skill-bar {gap:10px}
+.skill-slot,.skill-btn {width:clamp(54px,8vh,84px);height:clamp(54px,8vh,84px)}
+.skill-btn .skill-icon {font-size:clamp(26px,4vh,42px)}
+#endTurn {justify-content:center;min-width:75%;padding:3px 24px}
+.foot {display:flex;justify-content:center;gap:22px;align-items:center}
+.keys {font-size:var(--note-size);color:#f6e6ca;padding:2px 10px;border:5px solid transparent;border-image:var(--ui-bar-dark) 6 fill}
+.keys span {color:var(--gold);margin:0 5px 0 10px;font-weight:bold}
+.log-box {margin:0;width:auto}
+.foot:has([open]) {flex-direction:column}.log-box[open] {width:100%}
+
+/* Окна и подсказки используют один масштаб для кириллицы. */
+.saga-overlay .saga-hint,.campfire-choice,.draft-card .draft-desc,.tile-mini.evolve,.lore-body b,
+.lore-body span,.result-reason,.result-lives,.result-goal,.result-deck,.result-enemy,button.offer,.offer .offer-desc,
+#tileTip,#invTip,#skillTip,#previewTip,.enemy-tip,#skillTargetHint,#log {
+  font:550 var(--body-size)/1.2 var(--font-ui)
+}
+.saga-hint,.draft-card .draft-desc,.offer .offer-desc {color:#eadcc6}
+.saga-overlay .deck-count,.saga-hint small,.campfire-choice small,.map-legend,
+.tile-mini-name,.draft-card .draft-copies,.draft-card .draft-extra,.draft-rarity,
+.lore-state,.lore-count,.lore-note,.result-stat span,.result-record,.result-frame,.result-kicker,
+.shop-record,.shop-record b,.offer-group,.offer .lv,.offer-dur,
+#invTip .tt-meta,#skillTip .tt-meta,.map-node .node-promise,.map-node .node-label,#calcBanner .calc-totals {
+  font:600 var(--note-size)/1.13 var(--font-ui)
+}
+.saga-overlay h3,#shopOverlay h3 {font-size:24px}
+.saga-overlay .btn-stone,#shopOverlay .btn-stone {min-height:38px;font-size:21px}
+#tileTip .tt-name,#invTip .tt-name,#skillTip .tt-name,#previewTip .tt-name,.draft-name,.offer b,.result-stat b,
+.offer .cost,.shop-gold-row b,.deck-tab,#lootInfo:not(:empty) {font:700 20px/1.1 var(--font-title)}
+#campaignOverlay {min-height:0;width:min(500px,92vw);padding:15px;gap:10px}
+#campaignOverlay .saga-hint {font-size:20px;line-height:1.25}
+#campaignInfo {display:flex;justify-content:space-between;padding:4px 0}
+#campaignInfo b {color:var(--gold)}
+#continueOverlay {min-height:0;padding:20px;gap:14px}
+body:has(.saga-overlay:not(.hidden)) :is(#flLayer,#fxCanvas,#fxFlash) {visibility:hidden}
+body:has(#shopOverlay:not(.hidden)) #flLayer .fl:not(.fl-forge) {visibility:hidden}
+.offer-dur,.shop-record,.saga-hint small,.lore-body span {color:#d3c3a7}
+.offer-group,.offer .lv,.draft-rarity {border-radius:0}
+.map-node.locked {filter:saturate(.65) brightness(.88)}
+.map-node.locked .node-ico {opacity:.88}
+.robes {display:flex;gap:4px}
+.robes button,.deck-tab {color:var(--ink);border:6px solid transparent;border-image:var(--ui-bar-dark) 6 fill;font-size:18px;font-weight:650}
+.robes button {flex:1;padding:2px}
+.robes button[aria-pressed=true],.robes button:hover:enabled,.deck-tab.active {color:var(--gold);border-image-source:var(--ui-bar-gold-brown)}
+.bestiary {display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.beast {display:grid;justify-items:center;align-content:center;gap:6px;border:5px solid transparent;border-image:var(--ui-slot) 5 fill;padding:4px 0;font:650 17px/1.1 var(--font-title);color:#b9ad95;text-align:center}
+.beast img {width:84px;height:64px;object-fit:contain;image-rendering:pixelated;filter:brightness(0) invert(.25)}
+.beast.known {color:var(--gold);border-image-source:var(--ui-slot-brown)}
+.beast.known img {filter:drop-shadow(0 3px #060b18)}
+#pickTiles.evolutions {grid-template-columns:1fr;overflow:auto;max-height:52vh;padding-right:5px}
+.tile-mini.evolve {cursor:pointer;padding:6px;min-height:min-content}
+.tile-mini.evolve b {display:block;color:var(--gold);font:700 20px var(--font-title)}
+.tile-mini.evolve:hover {filter:brightness(1.15)}
+.tile-mini.evolve .mini-face {height:48px;width:48px}
+.tile-mini-power,.tile-mini-power b,.draft-stat {font:750 18px var(--font-title)}
+.tile-mini {gap:5px}
+@media(min-height:1060px){.fighter.hero .fighter-sprite {height:180px}}
+@media(max-height:870px){
+  #app {padding-block:7px}
+  .side-col {gap:7px}
+  .hud {padding-block:0}
+  .logo-text .l1 {font-size:25px}
+  .logo-text .l2 {font-size:16px}
+  .fighter,.panel {padding:5px 8px}
+  .fighter {gap:4px}
+  .fighter-art {height:110px}
+  .fighter.hero .fighter-sprite {height:108px}
+  .fighter.enemy .fighter-sprite {height:103px}
+  .rune-choice {padding:2px 3px}
+  .board-wrap {gap:6px}
+  .summary-title,.panel h3 {font-size:19px}
+  .stat-row {min-height:24px}
+  .board-meta,.meta-item b {font-size:17px}
+  .inv-list {max-height:67px}
+  .tutorial-hint {top:-50px}
+  .skill-btn,.skill-slot {height:55px;width:55px}
+  #endTurn {font-size:23px;padding:2px 20px}
+  :root {--tile:clamp(58px,(100dvh - 354px)/4,114px)}
+}
+@media(max-width:1350px) {
+  .hud-chip,.btn-hud {padding-inline:6px}
+  .stage {grid-template-columns:258px auto 258px}
+  .hud-side {gap:5px}
+  .hud {grid-template-columns:1fr 188px 1fr}
+  .logo {padding-inline:6px}
+}
+@media(max-height:720px) {
+  .fighter .tags {max-height:45px;overflow:auto}
+  .side-col {gap:5px}
+  .fighter,.panel {padding-block:3px}
+  .rune-choice {padding:0 3px}
+  .fighter-art,.fighter.hero .fighter-sprite,.fighter.enemy .fighter-sprite {height:108px}
+  .panel h3,.rune-choice strong {font-size:18px}
+  .inv-list {max-height:59px}
+  .stat-row {min-height:22px}
+  #endTurn {font-size:21px}
+}
+@media(min-height:751px) and (max-height:810px) {
+  .side-col {gap:5px}
+  .fighter,.panel {padding-block:4px}
+  .side-col.right:has(.block-tag:not(.hidden)) :is(.fighter-art,.fighter.enemy .fighter-sprite) {height:84px}
+}
+@media(max-height:750px) {
+  .side-col.right:has(.block-tag:not(.hidden)) :is(.fighter-art,.fighter.enemy .fighter-sprite) {height:74px}
+  .side-col.right:has(.block-tag:not(.hidden)) .fighter {gap:2px}
+}
+@media(max-height:680px) {
+  .side-col.right:has(.block-tag:not(.hidden)) :is(.fighter-art,.fighter.enemy .fighter-sprite) {height:66px}
+  .side-col.right:has(.block-tag:not(.hidden)) .fighter .tags {max-height:27px}
+  .side-col {padding-top:0}
+  .rune-choice {padding:0 2px}
+  .rune-choice strong {font-size:18px}
+  .rune-choice span span {margin-top:0}
+  .hud {height:46px}
+  .logo-text .l1 {font-size:22px}
+  .logo-text .l2 {font-size:14px}
+  .logo {padding-block:0}
+  .keys {padding-block:0}
+  .fighter {gap:2px}
+  .panel,.fighter {padding-block:2px}
+  .side-col.right:has(.block-tag:not(.hidden)) .inv-list {max-height:42px}
+  .side-col.right .inv-promise {font-size:16px}
+  .fighter .tags {margin-top:1px}
+  .fighter .block-tag {font-size:15px}
+  .rune-choice b {font-size:16px}
+  .fighter.enemy .fighter-name {gap:3px}
+  .fighter.enemy .atk-chip {font-size:16px}
+  .fighter.enemy #enemyTitle {font-size:17px}
+  .fighter.enemy .atk-chip .ico {height:13px;width:13px}
+  .side-col {max-height:calc(100dvh - 116px);overflow-y:auto;scrollbar-width:thin}
+  .side-col > * {flex-shrink:0}
+
+  .fighter-art,.fighter.hero .fighter-sprite,.fighter.enemy .fighter-sprite {height:72px}
+  .fighter-name {font-size:19px}
+  .fighter-meta {font-size:16px}
+  .side-col {gap:4px}
+  .rune-choice {grid-template-columns:22px 1fr}
+  .panel h3 {margin-bottom:2px}
+  .rune-choice span span {line-height:1}
+}
+#previewTip,#tileTip,#invTip,#skillTip {
+  max-width:340px;border:8px solid transparent;border-image:var(--ui-plaque-tan) 8 fill;
+  border-radius:0;background:none;padding:5px 9px;color:#21150e
+}
+#previewTip {max-width:min(440px,40vw);font-size:var(--note-size)}
+#previewTip .t-sec {font-size:18px}
+#previewTip .t-sec,#tileTip .tt-name,#invTip .tt-name,#skillTip .tt-name {color:#561f11}
+#invTip .tt-meta,#skillTip .tt-meta {color:#47321d}
+@media(max-width:1200px) { .hud-chip span{display:none} .btn-hud{font-size:16px} }

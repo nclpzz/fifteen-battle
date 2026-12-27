@@ -4,14 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=1280">
 <meta name="theme-color" content="#141117">
-<title>Fifteen Battle — пятнашки-рогалик</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<title>Fifteen Battle Saga 2.0 · Лунная цитадель</title>
+
 <!-- Пиксельный шрифт кнопок и плашек — локальный, чтобы не зависеть от сети -->
-<link rel="preload" href="img/fonts/Handjet-var-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="img/fonts/Handjet-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="img/fonts/SagaPixel-Regular-cyrillic.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="img/fonts/SagaPixel-Regular-latin.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="citadel.css">
 
 <!-- GSAP 3.15 (оффлайн-копия в vendor/): таймлайны боевых анимаций — удары, криты,
      хит-стопы, навыки, всплывающие числа. Обычные скрипты выполняются до module-скрипта. -->
@@ -246,7 +245,7 @@
     <path d="M13.5 2.5C7 2.5 3 5.5 3 10.5c0 1 .2 1.8.6 2.5C5 10.5 7.5 9 11 8.2 8 10 5.6 12 4.6 14.2 9.8 14.4 13.5 10.5 13.5 2.5z" fill="#5fd46a" stroke="#1f5c2c" stroke-width="1"/>
   </symbol>
 </svg>
-<!-- Сюда скрипт добавляет пиксель-арт символы: #sp-hero, #sp-goblin, #sp-torch -->
+<!-- Сюда скрипт добавляет пиксель-арт символы: #sp-tile-*, #sp-torch -->
 <svg id="sp-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"></svg>
 
 <!-- ===== Фон: факелы + canvas-частицы ===== -->
@@ -263,18 +262,20 @@
 <div id="fxVignette" aria-hidden="true"></div>
 <div id="flLayer" aria-hidden="true"></div>
 
+<div class="arena-viewport">
 <div id="app">
   <!-- ===== Шапка ===== -->
   <header class="hud">
     <div class="hud-side left">
-      <div class="hud-chip" title="Лучший забег: врагов убито за одну кампанию (3 жизни)"><svg class="ico"><use href="#ic-trophy"/></svg><span>Рекорд</span><b id="recordText">0</b></div>
+      <div class="hud-chip" title="Больше всего побед за 3 жизни"><svg class="ico"><use href="#ic-trophy"/></svg><span>Рекорд</span><b id="recordText">0</b></div>
       <div class="hud-chip" id="goldChip" title="Золото"><svg class="ico"><use href="#ic-coin"/></svg><span>Золото</span><b id="goldText">0</b></div>
       <button id="campaignBtn" class="hud-chip campaign-chip" type="button" title="Кампания: жизни, рекорд и новая кампания"><svg class="ico"><use href="#ic-heart"/></svg><span>Жизни</span><b id="livesText">3</b></button>
     </div>
     <div class="logo" aria-label="Fifteen battle">
-      <div class="logo-text"><span class="l1">Fifteen</span><span class="l2">Battle</span></div>
+      <div class="logo-text"><span class="l1">Fifteen Battle</span><span class="l2">SAGA 2.0</span></div>
     </div>
     <div class="hud-side right">
+      <button class="btn-hud" type="button" id="tempoBtn" title="Скорость залпа и ответа врага">Темп ×2</button>
       <button id="deckBtn" class="btn-hud" type="button" title="Состав твоей колоды (15 плиток)"><svg class="ico"><use href="#ic-gem"/></svg><span>Колода</span></button>
       <button id="shopBtn" class="btn-hud" type="button" title="Лавка встречается на карте"><svg class="ico"><use href="#ic-bag"/></svg><span>Лавка</span></button>
       <button id="soundBtn" class="btn-hud" type="button"><svg class="ico"><use href="#ic-sound-on"/></svg><span>Звук вкл</span></button>
@@ -288,7 +289,7 @@
       <div class="fighter-art">
         <div class="aura"></div>
         <div class="sprite-wrap"><div class="sprite-breathe">
-          <svg class="fighter-sprite" data-sprite="hero" viewBox="0 0 30 36"><use href="#sp-hero"/></svg>
+          <img src="img/main_hero.png" alt="" class="fighter-sprite" id="heroSprite">
         </div></div>
       </div>
       <div class="fighter-name">Герой</div>
@@ -301,7 +302,7 @@
     </section>
 
     <div class="summary panel">
-      <div class="summary-title"><svg class="ico"><use href="#ic-flame"/></svg>Сводка хода <span class="summary-hint">кликни по строке — покажу разбор</span></div>
+      <div class="summary-title"><svg class="ico"><use href="#ic-flame"/></svg>Прогноз залпа <span class="summary-hint">Нажми на строку для расчёта</span></div>
       <div class="stat-row preview tip-row" id="rowDmg">
         <span class="tip-src"><svg class="ico"><use href="#ic-sword"/></svg>Урон<em>в этом ходу</em></span>
         <span class="stat-delta" id="deltaDmg"></span>
@@ -318,11 +319,16 @@
         <b id="previewBlock">0</b>
       </div>
       <div class="stat-row tip-row" id="rowIncoming">
-        <span class="tip-src"><svg class="ico"><use href="#ic-blood"/></svg>Входящий урон<em>если завершить ход</em></span>
+        <span class="tip-src"><svg class="ico"><use href="#ic-blood"/></svg>Урон по тебе<em>если завершить ход</em></span>
         <span class="stat-delta" id="deltaIncoming"></span>
         <b id="previewIncoming">0</b>
       </div>
+      <div id="finisher"></div>
     </div>
+    <section class="panel pin-card">
+      <h3>Закрепление <small>ПКМ</small></h3>
+      <div id="pinInfo"></div>
+    </section>
     </div>
 
     <section class="board-wrap">
@@ -345,7 +351,7 @@
         <div id="continueOverlay" class="saga-overlay hidden">
           <h3>⏳ Партия сохранена</h3>
           <div class="saga-hint" id="continueInfo"></div>
-          <div class="saga-hint">Вернись к своему забегу или начни новую игру — прошлая партия тогда заменится.</div>
+          <div class="saga-hint">Новая игра заменит сохранённую партию.</div>
           <button id="continueBtn" class="btn-stone" type="button">▶ Продолжить</button>
           <button id="newRunBtn" class="btn-stone" type="button">✨ Новая игра</button>
         </div>
@@ -353,7 +359,7 @@
         <!-- ===== Карта забега ===== -->
         <div id="mapOverlay" class="saga-overlay hidden">
           <h3 id="mapTitle">Карта подземелья · Акт 1</h3>
-          <div class="saga-hint">Выбери, куда идти: доступны только узлы, связанные путём с твоей позицией.</div>
+          <div class="saga-hint">Выбери следующую точку на пути.</div>
           <div id="mapCanvas" class="map-canvas"></div>
           <div class="map-legend" id="mapLegend">
             <span class="legend-item"><span class="legend-ico">⚔️</span>Бой</span>
@@ -373,10 +379,11 @@
         <!-- ===== Трофей победителя ===== -->
         <div id="draftOverlay" class="saga-overlay hidden">
           <h3 id="draftTitle">🎁 Трофей победителя</h3>
-          <div class="saga-hint" id="draftHint">Выбери плитку — и реши, кого она заменит в колоде.</div>
+          <div class="saga-hint" id="draftHint">Выбери одну плитку взамен старой.</div>
+          <div id="lootInfo"></div>
           <div id="draftOffers" class="draft-list"></div>
           <button id="draftReroll" class="btn-stone" type="button">🗺 Обновить трофей</button>
-          <button id="draftSkip" class="btn-stone" type="button">🤷 Оставить трофей</button>
+          <button id="draftSkip" class="btn-stone" type="button">Пропустить награду</button>
         </div>
 
         <!-- ===== Выбор плитки колоды ===== -->
@@ -390,19 +397,20 @@
         <!-- ===== Костёр ===== -->
         <div id="campfireOverlay" class="saga-overlay hidden">
           <h3>🔥 Костёр</h3>
-          <div class="saga-hint">Тихий огонь и время на одно решение.</div>
+          <div class="saga-hint">Выбери одно действие.</div>
           <div class="campfire-choices">
             <button id="campfireHeal" class="campfire-choice" type="button"></button>
+            <button id="campfireEvolve" class="campfire-choice" type="button"></button>
             <button id="campfireTrain" class="campfire-choice" type="button"></button>
           </div>
-          <button id="campfireSkip" class="btn-stone" type="button">🌙 Идти дальше, не отдыхая</button>
+          <button id="campfireSkip" class="btn-stone" type="button">Идти дальше</button>
         </div>
 
         <!-- ===== Меню кампании: жизни, рекорд, новая кампания ===== -->
         <div id="campaignOverlay" class="saga-overlay hidden">
-          <h3><svg class="ico"><use href="#ic-heart"/></svg>Кампания <span class="deck-count">жизни</span></h3>
+          <h3><svg class="ico"><use href="#ic-heart"/></svg>Кампания</h3>
           <div class="saga-hint" id="campaignInfo"></div>
-          <div class="saga-hint">Новая кампания возвращает 3 жизни и начинает забег с нуля: золото, предметы, заточки, колода и карта не сохраняются. Рекорд (лучший забег) и звук остаются.</div>
+          <div class="saga-hint">Снова 3 жизни и стартовая колода. Карта, золото и вещи сбросятся. Рекорд и коллекция останутся.</div>
           <button id="campaignRestart" class="btn-stone" type="button"><svg class="ico"><use href="#ic-restart"/></svg>Новая кампания</button>
           <button id="campaignClose" class="btn-stone" type="button">✖ Закрыть</button>
         </div>
@@ -413,6 +421,7 @@
           <div class="deck-tabs" role="tablist">
             <button id="deckTabDeck" class="deck-tab active" type="button" role="tab" aria-selected="true">Колода</button>
             <button id="deckTabLore" class="deck-tab" type="button" role="tab" aria-selected="false">Летопись</button>
+            <button id="deckTabBestiary" class="deck-tab" type="button" role="tab" aria-selected="false">Бестиарий</button>
           </div>
           <div class="saga-hint" id="deckMeta"></div>
           <div id="deckTiles" class="deck-grid"></div>
@@ -450,9 +459,7 @@
     <section class="fighter enemy" id="enemyPanel">
       <div class="fighter-art">
         <div class="aura"></div>
-        <div class="sprite-wrap"><div class="sprite-breathe" id="enemyPortrait" data-enemy-id="goblin" data-sprite-kind="pixel">
-          <svg class="fighter-sprite" data-sprite="goblin" viewBox="0 0 34 34"><use href="#sp-goblin"/></svg>
-        </div></div>
+        <div class="sprite-wrap"><div class="sprite-breathe" id="enemyPortrait"></div></div>
       </div>
       <div class="fighter-name"><span id="enemyTitle">Враг</span><span class="atk-chip"><svg class="ico"><use href="#ic-sword"/></svg><span id="enemyAtkText">6</span></span></div>
       <div class="hp-bar"><div class="hp-fill enemy" id="enemyHp" style="width:100%"></div></div>
@@ -470,11 +477,16 @@
       <h3><svg class="ico"><use href="#ic-backpack"/></svg>Рюкзак</h3>
       <div id="invList" class="inv-list"></div>
     </div>
+    <section class="panel rune-card">
+      <h3>Руны <small id="runeTip">Выбери одну</small></h3>
+      <div id="runeChoices"></div>
+    </section>
     </div>
   </main>
 
   <!-- ===== Нижняя панель: журнал боя ===== -->
   <footer class="foot">
+    <div class="keys"><span>← ↑ ↓ →</span> Сдвиг плитки <span>1–4</span> Навыки <span>Enter</span> Залп</div>
     <details class="log-box">
       <summary>Журнал боя</summary>
       <div class="log" id="log"></div>
@@ -482,6 +494,7 @@
   </footer>
 </div>
 
+</div>
 <div id="previewTip" class="hidden"></div>
 <div id="tileTip" class="hidden"></div>
 <div id="invTip" class="hidden"></div>
@@ -495,7 +508,7 @@
     <div class="result-enemy" id="resultEnemy"></div>
     <div class="result-deck" id="resultDeck"></div>
     <div class="result-goal" id="resultGoal"></div>
-    <div class="result-frame hidden" id="resultFrame">🏅 Все три приёма «Летописи» открыты — памятная рамка рекорда!</div>
+    <div class="result-frame hidden" id="resultFrame">Все три приёма «Летописи» выполнены.</div>
     <div class="result-stats">
       <div class="result-stat"><span>Врагов убито</span><b id="resultWins">0</b></div>
       <div class="result-stat"><span>Ходов</span><b id="resultTurns">0</b></div>

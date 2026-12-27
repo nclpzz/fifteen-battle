@@ -72,17 +72,17 @@ test('Поражение тратит ровно одну жизнь и 30% зо
   assert.equal(state.campaign.lives, 2, 'вторая жизнь не списана');
   assert.equal(state.runStats.defeatReason, reason, 'причина поражения не перезаписана');
 
-  // экран итогов: статистика забега (продолжится тем же врагом) и кнопка «Продолжить…»
+  // экран итогов: статистика забега (продолжится тем же врагом) и кнопка «Повторить бой»
   assert.equal(state.runStats.turns >= 1, true, 'итоги показывают ходы текущего забега');
   assert.equal(document.getElementById('resultTitle').textContent, 'Сводка забега');
-  assert.match(document.getElementById('resultRestart').innerHTML, /Продолжить — бой заново/);
+  assert.match(document.getElementById('resultRestart').innerHTML, /Повторить бой/);
   assert.match(document.getElementById('resultLives').textContent, /2 из 3/);
   assert.match(document.getElementById('resultLives').textContent, /начнётся заново/);
   assert.equal(document.getElementById('livesText').textContent, '2', 'жизни видны в HUD');
   assert.equal(readStoredSave().lives, 2, 'остаток жизней записан в сохранение');
 });
 
-test('«Продолжить — бой заново»: тот же враг, забег и всё имущество сохраняются, HP и счётчики боя — с нуля', async () => {
+test('«Повторить бой»: тот же враг, забег и всё имущество сохраняются, HP и счётчики боя — с нуля', async () => {
   // Наследуем всё, что только можно: золото, удачу, предметы, реликвии, заточки, тренировки, колоду
   state.meta.gold = 500;
   state.meta.luck = 4;
@@ -98,7 +98,7 @@ test('«Продолжить — бой заново»: тот же враг, з
   const enemyBefore = state.gameState.enemy;
   assert.ok(enemyBefore, 'враг, от которого погибли, зафиксирован');
 
-  state.resultAction(); // клик по «Продолжить — бой заново» (жизнь уже была списана при смерти)
+  state.resultAction(); // клик по «Повторить бой» (жизнь уже была списана при смерти)
   const st = state.gameState;
   assert.equal(st.phase, 'battle', 'бой с тем же врагом начат заново');
   assert.equal(st.enemy, enemyBefore, 'враг — тот самый, от которого погибли');
@@ -126,7 +126,7 @@ test('Три смерти за кампанию: game over и полный ре�
   freshCampaign();
   await die();
   assert.equal(state.campaign.lives, 2);
-  assert.match(document.getElementById('resultRestart').innerHTML, /Продолжить — бой заново/);
+  assert.match(document.getElementById('resultRestart').innerHTML, /Повторить бой/);
   state.resultAction();
   assert.equal(state.gameState.phase, 'battle');
 
@@ -187,7 +187,7 @@ test('Меню кампании: «Новая кампания» срабаты�
   freshCampaign();
   state.campaign.lives = 1;
   state.openCampaignMenu();
-  assert.match(document.getElementById('campaignInfo').innerHTML, /Жизни: <b>1<\/b> из <b>3<\/b>/);
+  assert.match(document.getElementById('campaignInfo').innerHTML, /Жизни <b>1\/3<\/b>/);
   state.campaignRestartClick(); // первый клик — только предупреждение
   assert.equal(state.campaign.lives, 1, 'первый клик ничего не сбрасывает');
   assert.match(document.getElementById('campaignRestart').innerHTML, /Точно/);

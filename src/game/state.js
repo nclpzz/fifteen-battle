@@ -1,6 +1,6 @@
-import { makeEnemy } from '../data/enemies.js';
+import { makeEnemy, rescaleSavedBattle, ENEMIES } from '../data/enemies.js';
 import {
-  levelBonus, critChance as calcCritChance, playerMaxBaseHp,
+  levelBonus, RUNE_LEVEL_GOLD, critChance as calcCritChance, playerMaxBaseHp,
   BASE_MAX_MOVES, GREED_MOVES_PENALTY, GREED_REWARD_BONUS, CHARM_REWARD_PENALTY,
   PHOENIX_REWARD_PENALTY, SEAL_ELITE_BONUS, SEAL_BOSS_BONUS, SEAL_BATTLE_PENALTY,
   PHASE_DODGE_CHANCE, RAGE_TURN_PERIOD, HEX_TURN_PERIOD, HEX_MOVE_PENALTY,
@@ -13,7 +13,7 @@ import {
   HUNTER_MOVE_THRESHOLD, HUNTER_ATTACK_BONUS, DEATH_GOLD_PENALTY, ECHO_BONUS_BY_NEIGHBOR,
 } from '../data/balance.js';
 import {
-  shuffle, rnd, makeGrid, isAdjacent, injectTemporaryCurse, restoreTemporaryCurse,
+  shuffle, nextTurnShuffle, evolutionFor, PIN_RESERVE, rnd, makeGrid, isAdjacent, injectTemporaryCurse, restoreTemporaryCurse,
   makeGridFromDeck, rollDraftOffers, buildDeck, tileDef, replaceDeckTile, isUpgradable,
 } from './board.js';
 import {
@@ -41,7 +41,7 @@ import {
   colBoostInfo as gridBoostInfo, colCurse as gridCurse, boostChargeEvents,
   effectivePower, tileBasePower, adjacentBattleBonus, berserkSelfDamage, critMultiplier, applyArmor, frostCut as calcFrostCut,
   applyBlock, gainBlock, damageHp, healHp, vampHeal, MIRROR_WEB_CHANCE,
-  compassDeltas, talismanCutFor, forecastTurn as calcForecastTurn,
+  runePlan, RUNES, compassDeltas, talismanCutFor, forecastTurn as calcForecastTurn,
 } from './combat.js';
 import {
   arrangeTutorialStart, hintText as tutorialHintText, hintResultText as tutorialResultText, isHintMove,
@@ -156,7 +156,7 @@ function finishTutorial(resolved, note) {
 // Подсказка устарела (другой ход, конец хода, новый бой): больше не показываем.
 function expireTutorial() {
   if (!state || !state.tutorial || state.tutorial.resolved) return;
-  finishTutorial('moved', '🎓 Ход сделан другим сдвигом — подсказка первого хода снята.');
+  finishTutorial('moved', 'Обучение пропущено.');
 }
 
 // «Пропустить» в плашке подсказки: закрывает обучение навсегда, ничего не тратит.
@@ -294,6 +294,9 @@ function applyRunSnapshot(snap) {
   const saved = data.state;
   const st = createStateShell();
   st.grid = restoreGrid(saved.grid);
+  st.pin = Number.isInteger(saved.pinIndex) && saved.pinIndex < 4 ? st.grid[saved.pinIndex] || null : null;
+  st.rune = RUNES.find(r => r.id === saved.rune)?.id || null;
+  for (const {id} of RUNES) st.runeXP[id] = runePlan({grid:st.grid, runeXP:saved.runeXP}, id).xp;
   st.movesLeft = saved.movesLeft || 0;
   st.maxMoves = saved.maxMoves || 0;
   st.playerHp = saved.playerHp || 0;
@@ -319,6 +322,7 @@ function applyRunSnapshot(snap) {
   st.turn = saved.turn || 1;
   st.gameOver = !!saved.gameOver;
   st.phase = saved.phase || 'battle';
+  if (st.phase === 'battle' || st.phase === 'gameover') rescaleSavedBattle(st, run);
   st.draft = saved.draft ? { ...saved.draft, offers: (saved.draft.offers || []).slice() } : null;
   st.pick = saved.pick ? { ...saved.pick } : null;
   // Прилавок — через каталог (функции товаров не сериализуются), уровни и цены сохранены
@@ -420,6 +424,26 @@ function createRun() {
 
 let run = createRun();
 
+// Победы над семействами открывают только оформление. Данные переживают кампанию.
+const collection = platform.loadBestiary();
+const bestiary = {
+  defeated: ENEMIES.filter(e => Array.isArray(collection.defeated) && collection.defeated.includes(e.id)).map(e => e.id),
+  skin: 0,
+};
+const robes = [
+  { name: 'Полночь', need: 0 }, { name: 'Прилив', need: 3 },
+  { name: 'Закат', need: 7 }, { name: 'Золото', need: ENEMIES.length },
+];
+function wearRobe(index) {
+  if (!Number.isInteger(index) || !robes[index] || bestiary.defeated.length < robes[index].need) return false;
+  bestiary.skin = index;
+  platform.saveBestiary(bestiary);
+  return true;
+}
+if (Number.isInteger(collection.skin) && robes[collection.skin]?.need <= bestiary.defeated.length) {
+  bestiary.skin = collection.skin;
+}
+
 configureRender({
   get state() { return state; },
   get run() { return run; },
@@ -427,7 +451,7 @@ configureRender({
   get lore() { return lore; },
   meta,
   view,
-  onTileClick,
+  onTileClick, togglePin, selectRune, bestiary, robes, wearRobe,
   onPurchase: purchaseOffer,
   onMapNode: enterNode,
   onDraftOffer: pickDraftOffer,
@@ -452,7 +476,7 @@ function battleContext() {
 // Пустой каркас состояния боя/фазы: одинаковый для нового забега и для загрузки снимка (P1.1).
 function createStateShell() {
   return {
-    grid: [],
+    grid: [], pin: null, rune: null, runeXP: {},
     movesLeft: 0,
     maxMoves: 0,
     playerHp: 0,
@@ -530,19 +554,15 @@ function init() {
     state.gameOver = true;
     state.phase = 'gameover';
     clearRunSnapshot(); // при нуле жизней продолжать нечего — старый снимок инвалидируется
-    addLog('🏳 Жизни кампании закончились. Начни новую кампанию — и снова в путь!');
+    addLog('Жизни закончились. Начни новую кампанию.');
     render();
     renderResult('campaign');
     return;
   }
-  addLog('🎮 Кликни плитку рядом с пустой клеткой — она сдвинется. Собери боевые плитки в верхний ряд!');
-  addLog('🗺 Забег идёт по карте: после победы выбери трофей и путь дальше — бои, элиты, костры и лавки.');
-  addLog('🛡 Блок сохраняется между ходами, пока его не пробьют.');
-  addLog('👆 Строки «Урон / Лечение / Блок / Входящий урон» подчёркнуты — наведи или кликни, увидишь разбор по плиткам.');
-  addLog('💡 Наведи курсор на плитку — покажу силу с учётом усилений и проклятий снизу, например 3 (+2↑ = 5).');
-  addLog('🧤 Колода из 15 плиток теперь постоянная: трофеи после побед заменяют одну из плиток — собери свою сборку!');
-  addLog('✨ Навыки покупаются в лавке и занимают 4 слота панели под полем: клавиши 1–4, у каждого свои заряды и перезарядка.');
-  if (meta.best > 0) addLog(`🏆 Лучший забег (рекорд): ${meta.best} врагов за 3 жизни · в этой кампании убито: ${meta.wins}.`);
+  addLog('Сдвигай плитки в пустую клетку. В конце хода верхний ряд сработает слева направо.');
+  addLog('Ставь усилители ↑+ под верхнюю плитку. Несколько подряд складываются.');
+  addLog('Нажми на строку прогноза, чтобы увидеть расчёт.');
+  if (meta.best > 0) addLog(`🏆 Рекорд за 3 жизни — ${meta.best}. Побед сейчас — ${meta.wins}.`);
   addLog(enemyIntro());
   setupFirstMoveTutorial();
   render();
@@ -610,7 +630,7 @@ function dealToEnemy(dmg, opts = {}) {
 }
 
 async function endTurn() {
-  if (state.busy || state.gameOver || state.phase !== 'battle') return;
+  if (!state || state.busy || state.gameOver || state.phase !== 'battle') return;
   run.turns++;
   state.busy = true;
   clearForecastDelta(); // смена хода — прежние дельты сводки убираем (P0.2)
@@ -626,6 +646,9 @@ async function endTurn() {
   let reflectBonus = 0; // сумма ↑+ под «Зеркалом» в верхнем ряду — прибавится к отражению
   let curseAppliedThisTurn = false; // проклятие, наложенное в этот ход, не тратит срок в счётчике нового хода
 
+  const rune = runePlan(state);
+  let runeUsed = false;
+  let lethalTile = null;
   const compass = compassDeltas(state.grid, meta); // «Рунический компас»: поправки к цепочкам ↑+
   for (let col = 0; col < 4; col++) {
     if (state.enemyHp <= 0) break;
@@ -637,7 +660,13 @@ async function endTurn() {
     }
     const boostInfo = colBoostInfo(col);
     const contribIdx = boostInfo.tiles.concat(boostInfo.ampIdx >= 0 ? [boostInfo.ampIdx] : []);
-    const boost = boostInfo.boost + (compass[col] || 0);
+    const runeBonus = rune.col === col ? rune.bonus : 0;
+    const boost = boostInfo.boost + (compass[col] || 0) + runeBonus;
+    if (runeBonus) {
+      runeUsed = true;
+      floater('playerPanel', rune.name + ' +' + runeBonus, 'fl-boost');
+      addLog('◆ ' + rune.name + ' усиливает «' + top.name + '» на ' + runeBonus, 'log-me');
+    }
     const below = state.grid[4 + col];
     const cursed = !!below && below.id === 'curse';
     const penalty = colCurse(col);
@@ -670,8 +699,8 @@ async function endTurn() {
       addLog(top.type === 'curse'
         ? `💀 Проклятие в верхнем ряду не работает`
         : (top.type === 'amplify'
-          ? `🔷 Призма: в верхнем ряду бесполезна — работает, только когда стоит под цепочкой ↑+`
-          : `${top.icon} ${top.name}: в верхнем ряду не бьёт — ↑+ действует, только когда плитка стоит под верхней`));
+          ? `🔷 Призма работает только под цепочкой ↑+.`
+          : `${top.icon} ${top.name}: поставь под верхнюю плитку.`));
       updateUI();
       await sleep(600);
       if (el) { el.classList.remove('active-glow'); el.style.transform = ''; }
@@ -688,7 +717,7 @@ async function endTurn() {
     }
 
     const ampNote = boostInfo.amplified ? ' ×2🔷' : '';
-    const compassNote = compass[col] > 0 ? ` + ${compass[col]}🧭` : (compass[col] < 0 ? ` − ${-compass[col]}🧭` : '');
+    const compassNote = (runeBonus ? ' + ' + runeBonus + '◆' : '') + (compass[col] > 0 ? ` + ${compass[col]}🧭` : (compass[col] < 0 ? ` − ${-compass[col]}🧭` : ''));
     const boostExpr = boostInfo.tiles.length
       ? ' + ' + boostInfo.tiles.map(i => state.grid[i].boost).join(' + ')
       : '';
@@ -698,7 +727,7 @@ async function endTurn() {
       : (top.type === 'reflect'
         ? (effective > 0 ? `↑+${effective}` : 'зеркало')
         : (top.id === 'chaos'
-          ? `${top.power + (top.aimBonus || 0) + 1}–${top.power + (top.aimBonus || 0) + 7}${contribIdx.length ? ' +' + boost : ''}${penStr}`
+          ? `${top.power + (top.aimBonus || 0) + 1}–${top.power + (top.aimBonus || 0) + 7}${boost ? ' +' + boost : ''}${penStr}`
           : (top.id === 'xbow'
             ? `(${basePower}${boostExpr}${ampNote}${compassNote})×2${penalty ? '−3' : ''}`
             : `${basePower}${boostExpr}${ampNote}${compassNote}${penStr}`)));
@@ -722,9 +751,10 @@ async function endTurn() {
         const dealt = dealToEnemy(effective, { canCrit: true, tile: top, col });
         const previousPlayerHp = state.playerHp;
         state.playerHp = damageHp(state.playerHp, 3);
+        if (previousPlayerHp > 0 && !state.playerHp) lethalTile = top.name;
         run.damageTaken += previousPlayerHp - state.playerHp;
         totals.dmg += dealt;
-        resultStr = `${dealt} урона, −3 HP вам`;
+        resultStr = `${dealt} урона, −3 HP тебе`;
         addLog(`🧨 Бомба: ${dealt} урона врагу, но 3 HP себе!`, 'log-me');
         floater('playerPanel', '−3', 'fl-dmg');
         playerHitAnim({ amount: 3, source: 'self' });
@@ -732,7 +762,7 @@ async function endTurn() {
         const dealt = dealToEnemy(effective, { pierce: true, canCrit: true, tile: top, col });
         totals.dmg += dealt;
         resultStr = `${dealt} урона (сквозь броню)`;
-        addLog(`🔨 Молот: ${dealt} урона — броня не спасла!`, 'log-me');
+        addLog(`🔨 Молот: ${dealt} урона сквозь броню.`, 'log-me');
       } else if (top.id === 'xbow') {
         let dealt = 0;
         for (let k = 0; k < 2 && state.enemyHp > 0; k++) {
@@ -768,11 +798,12 @@ async function endTurn() {
         const selfDmg = berserkSelfDamage(top);
         const previousPlayerHp = state.playerHp;
         state.playerHp = damageHp(state.playerHp, selfDmg);
+        if (previousPlayerHp > 0 && !state.playerHp) lethalTile = top.name;
         run.damageTaken += previousPlayerHp - state.playerHp;
         totals.dmg += dealt;
         const doubled = basePower > top.power;
-        resultStr = `${dealt} урона, −${selfDmg} HP вам`;
-        addLog(`💢 Берсерк: ${dealt} урона${doubled ? ' (ярость ×2 — HP не больше половины)' : ''}, но −${selfDmg} HP вам!`, 'log-me');
+        resultStr = `${dealt} урона, −${selfDmg} HP тебе`;
+        addLog(`💢 Берсерк: ${dealt} урона${doubled ? ' (ярость ×2 — HP не больше половины)' : ''}, но −${selfDmg} HP тебе!`, 'log-me');
         floater('playerPanel', `−${selfDmg}`, 'fl-dmg');
         playerHitAnim({ amount: selfDmg, source: 'self' });
       } else {
@@ -922,6 +953,18 @@ async function endTurn() {
     await sleep(120);
   }
 
+  if (runeUsed && rune.xp < 8) {
+    state.runeXP[rune.id] = rune.xp + 1;
+    const next = runePlan(state);
+    if (next.level > rune.level) {
+      meta.gold += RUNE_LEVEL_GOLD;
+      run.goldEarned += RUNE_LEVEL_GOLD;
+      floater('playerPanel', next.name + ' • ур. ' + next.level + '  +' + RUNE_LEVEL_GOLD + ' 🪙', 'fl-gold');
+      addLog('◆ ' + next.name + ' достигла уровня ' + next.level + '. Бонус +' + next.power + ', получено золота ' + RUNE_LEVEL_GOLD, 'win');
+      sfx('smith');
+    }
+  }
+
   // «Прицел» действует до конца хода: после залпа бонус с плиток снимается
   for (const tile of state.grid) if (tile && tile.aimBonus) tile.aimBonus = 0;
 
@@ -934,7 +977,7 @@ async function endTurn() {
   bannerHide();
 
   if (state.enemyHp <= 0) { victory(); return; }
-  if (state.playerHp <= 0) { defeat('Собственная бомба оказалась сильнее вас.'); return; }
+  if (state.playerHp <= 0) { defeat(lethalTile ? `Последние HP отняла плитка «${lethalTile}».` : 'Здоровье закончилось во время залпа.'); return; }
 
   // Яд тикает в конце хода игрока
   if (state.enemyPoison.turns > 0) {
@@ -1128,13 +1171,14 @@ async function endTurn() {
     }
   }
   // Яд на игроке тикает после атаки врага
-  if (state.playerPoison.turns > 0 && state.playerHp > 0) {
+  const poisonTick = state.playerPoison.turns > 0 && state.playerHp > 0;
+  if (poisonTick) {
     const pd = state.playerPoison.dmg;
     const previousPlayerHp = state.playerHp;
     state.playerHp = damageHp(state.playerHp, pd);
     run.damageTaken += previousPlayerHp - state.playerHp;
     state.playerPoison.turns--;
-    addLog(`☠️ Яд разъедает вас: −${pd} HP (осталось ${state.playerPoison.turns} ${turnsWord(state.playerPoison.turns)})`, 'log-enemy');
+    addLog(`☠️ Яд: −${pd} HP (осталось ${state.playerPoison.turns} ${turnsWord(state.playerPoison.turns)})`, 'log-enemy');
     floater('playerPanel', '−' + pd, 'fl-poison');
     sfx('poison');
   }
@@ -1142,7 +1186,7 @@ async function endTurn() {
   await sleep(250);
   bannerHide();
 
-  if (state.playerHp <= 0) { defeat('Яд и удары врага оказались сильнее вас.'); return; }
+  if (state.playerHp <= 0) { defeat(poisonTick ? 'Последние HP отнял яд.' : 'Смертельный удар нанёс враг.'); return; }
 
   // Новый ход: враг крепчает, плиты перемешиваются
   state.turn++;
@@ -1153,8 +1197,8 @@ async function endTurn() {
   addLog(`👹 Атака врага теперь ${state.enemyAtk}`, 'log-enemy');
 
   // Перемешивание — собранная комбинация не «залипает»
-  shuffle(state.grid);
-  addLog('🔀 Плитки перемешаны!');
+  const kept = nextTurnShuffle(state);
+  addLog(kept < 0 ? '🔀 Плитки перемешаны!' : '◆ Закреплено в столбце ' + (kept + 1) + ' — ' + state.grid[kept].name);
 
   // Временное проклятие некроманта: действует CURSE_TURNS полных ходов, затем исходная плитка
   // возвращается на место проклятия (поиск по ссылке — перемешивание и обмен не мешают).
@@ -1224,6 +1268,13 @@ function victory() {
   floater('playerPanel', `+${reward}🪙`, 'fl-gold');
   sfx('win');
 
+  const discovery = !bestiary.defeated.includes(state.enemy.id) && ENEMIES.some(e => e.id === state.enemy.id);
+  if (discovery) {
+    bestiary.defeated.push(state.enemy.id);
+    platform.saveBestiary(bestiary);
+    addLog('Бестиарий пополнен • ' + state.enemy.name, 'win');
+  }
+
   const actAtVictory = run.map.act; // глубина драфта — по акту, в котором добыт трофей
   // Босс повержен: акт пройден — полное лечение и новая карта глубже
   if (node && node.type === 'boss') {
@@ -1241,6 +1292,7 @@ function victory() {
   const premium = source === 'elite' || source === 'boss';
   state.phase = 'draft';
   state.draft = {
+    reward, discovery,
     offers: rollDraftOffers(run.deck, { source, premium, act: actAtVictory, wins: run.wins }),
     picked: null,
     premium,
@@ -1248,7 +1300,7 @@ function victory() {
     act: actAtVictory,
     rerolled: false, // трофей можно обновить один раз за драфт (Разведывательная карта)
   };
-  addLog(premium ? '💎 Трофей победителя: выбери редкую плитку — и её цену в бою!' : '🎁 Трофей победителя: выбери плитку для колоды.');
+  addLog(premium ? 'Редкий трофей. Выбери плитку для колоды.' : '🎁 Трофей победителя: выбери плитку для колоды.');
   renderDraft();
   render();
   saveRunNow(); // победа обработана ровно один раз: награда и трофей уже в снимке
@@ -1269,6 +1321,7 @@ function defeat(reason) {
     sfx('heal');
     updateUI();
     render();
+    saveRunNow();
     return;
   }
   // Поражение обрабатывается ровно один раз за смерть: повторный вызов (двойной обработчик,
@@ -1299,7 +1352,7 @@ function defeat(reason) {
   if (meta.gold < goldBefore) addLog(`💰 Со счёта снято 30% золота: −${goldBefore - meta.gold} 🪙 (осталось ${meta.gold}).`);
   addLog(livesLeft > 0
     ? `💔 Жизнь потеряна. Осталось: ${livesLeft} из ${campaign.maxLives}. Бой с ${state.enemy.name} начнётся заново.`
-    : '🏳 Жизни закончились — кампания (забег) завершена полностью: всё начнётся с начала.');
+    : 'Кампания окончена.');
   sfx('lose');
   heroDeathAnim(); // GSAP: виньетка смерти, падение героя, отъезд камеры
   render();
@@ -1309,7 +1362,7 @@ function defeat(reason) {
 
 /* ===== Кампания: жизни, продолжение боя с тем же врагом, новая кампания ===== */
 
-// Кнопка на экране итогов: есть жизни → «Продолжить — бой заново» с тем же врагом
+// Кнопка на экране итогов: есть жизни → «Повторить бой» с тем же врагом
 // (забег сохраняется: предметы, колода, карта, золото уже без 30%);
 // жизни кончились → «Новая кампания» (жизни снова 3, всё с нуля). Победа/босс/Escape жизни не трогают.
 // Работает только на экране итогов: случайно сбросить бой этой кнопкой нельзя.
@@ -1335,6 +1388,7 @@ function startNewCampaign() {
 let campaignMenuArmed = false;
 
 function openCampaignMenu() {
+  if (!state || state.busy) return;
   campaignMenuArmed = false;
   renderCampaignMenu(campaignMenuArmed);
 }
@@ -1406,7 +1460,8 @@ function enterNode(id) {
     case 'campfire':
       state.phase = 'campfire';
       renderCampfire();
-      addLog('🔥 Костёр: отдохнуть и подлечиться или потренировать плитку?');
+      addLog('🔥 Костёр — отдохни, тренируй или преобрази одну плитку.');
+      saveRunNow();
       break;
     case 'treasure':
       treasureNode(node);
@@ -1451,6 +1506,12 @@ function campfireChoice(choice) {
     addLog(`🔥 Отдых у костра: +${healed} HP (из ${heal} возможных).`, 'log-me');
     if (healed > 0) { floater('playerPanel', `+${healed} ❤️`, 'fl-heal'); sfx('heal'); }
     openMap();
+  } else if (choice === 'evolve') {
+    if (!run.deck.some((_, i) => evolutionFor(run.deck, i))) return;
+    state.pick = { purpose: 'evolve', back: 'campfire' };
+    state.phase = 'pick';
+    renderPick();
+    saveRunNow();
   } else if (choice === 'train') {
     state.pick = { purpose: 'train', back: 'campfire' };
     state.phase = 'pick';
@@ -1479,7 +1540,7 @@ function pickDraftOffer(idx) {
 
 function skipDraft() {
   if (state.phase !== 'draft' || !state.draft) return;
-  addLog('🤷 Трофей оставлен — колода не изменилась.');
+  addLog('Награда пропущена.');
   state.draft = null;
   openMap();
 }
@@ -1516,6 +1577,16 @@ function deckTilePick(ref) {
   const tileId = run.deck[idx];
   const purpose = state.pick.purpose;
   const newId = state.pick.newId;
+  if (purpose === 'evolve') {
+    const to = evolutionFor(run.deck, idx);
+    if (!to) return;
+    run.deck = replaceDeckTile(run.deck, tileId, to, idx);
+    state.pick = null;
+    sfx('smith');
+    addLog('Преображение • ' + tileName(tileId) + ' → ' + tileName(to), 'win');
+    openMap();
+    return;
+  }
   // Заточка/тренировка: плитки, которым +1 к силе ничего не даёт («Сеть»), не берём
   if ((purpose === 'train' || purpose === 'smith') && !isUpgradable(tileId)) return;
   state.pick = null;
@@ -1619,6 +1690,7 @@ function rerollDraft() {
   sfx('coin');
   renderDraft();
   updateUI();
+  saveRunNow();
 }
 
 function smithStart() {
@@ -1637,7 +1709,7 @@ function smithStart() {
 // Замена старого nextBattle(): новый бой назначается узлом карты.
 function startBattle(node) {
   migrateLegacySkills(meta); // совместимость: старая «Перчатка вора» → навык «Обмен»
-  // враг — по прогрессу забега и типу узла (акт нужен эксперименту темпа стартового боя)
+  // Тип узла, победы забега и глубина карты определяют силу врага.
   beginBattle(makeEnemy(run.wins, Math.random, node, { act: currentAct() }));
 }
 
@@ -1655,6 +1727,7 @@ function restartBattle() {
 // Общая подготовка боя — и из узла карты, и после смерти: сетка из колоды,
 // счётчики, статусы и заряды навыков — с нуля.
 function beginBattle(enemy) {
+  state.pin = null;
   state.enemy = enemy;
   state.grid = makeGridFromDeck(run.deck, battleContext()); // сетка — из постоянной колоды
   state.enemyHp = enemy.hp;
@@ -1737,7 +1810,36 @@ function baseMaxHp() {
 function colBoostInfo(col) { return gridBoostInfo(state.grid, col); }
 function colCurse(col) { return gridCurse(state.grid, col, meta); }
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+let tempo = platform.loadTempo();
+const sleep = ms => new Promise(r => setTimeout(r, Math.round(ms / tempo)));
+
+function selectRune(id) {
+  if (!state || state.phase !== 'battle' || state.gameOver || state.busy || state.skillTarget ||
+      anyOverlayOpen() || !RUNES.some(r => r.id === id)) return false;
+  const before = forecastNow();
+  state.rune = state.rune === id ? null : id;
+  if (state.tutorial && !state.tutorial.resolved) finishTutorial('moved');
+  state.tutorial = null;
+  sfx('move');
+  render();
+  publishForecastDelta(before);
+  saveRunNow();
+  return true;
+}
+
+function togglePin(col) {
+  if (!state || state.phase !== 'battle' || state.gameOver || state.busy || state.skillTarget ||
+      anyOverlayOpen() || !Number.isInteger(col) || col < 0 || col > 3 || !state.grid[col]) return false;
+  if (state.movesLeft < PIN_RESERVE) {
+    floater('playerPanel', 'Нужно ' + PIN_RESERVE + ' сдвигов', 'fl-debuff');
+    return false;
+  }
+  state.pin = state.pin === state.grid[col] ? null : state.grid[col];
+  sfx('move');
+  render();
+  saveRunNow();
+  return true;
+}
 
 // Сброс режима выбора цели навыка (без отрисовки): конец хода, победа, поражение.
 function clearSkillTargeting() {
@@ -1817,6 +1919,7 @@ function skillTargetClick(index) {
     const forecastBefore = forecastNow();   // прогноз «до» — для дельт сводки (P0.2)
     const text = skill.apply({ ...skillContext(level), from, to: index });
     if (!text) { view.swapSel = null; render(); return; }
+    if (state.pin && state.grid.indexOf(state.pin) >= 4) state.pin = null;
     view.pendingSlide = [{ from, to: index }, { from: index, to: from }]; // визуал: обе плитки скользят навстречу
     view.swapSel = null;
     state.swapsLeft = Math.max(0, (state.swapsLeft || 0) - 1); // лимит обменов в этом ходу
@@ -1875,6 +1978,7 @@ function onTileClick(i) {
   state.grid[emptyIdx] = state.grid[i];
   state.grid[i] = null;
   state.movesLeft--;
+  if (state.movesLeft < PIN_RESERVE || (state.pin && state.grid.indexOf(state.pin) >= 4)) state.pin = null;
   state.lastMoved = emptyIdx;
   view.pendingSlide = { from: i, to: emptyIdx }; // визуал: упругое скольжение плитки
   sfx('move');
@@ -1901,7 +2005,7 @@ function handleTutorialMove(tut, from, to) {
       tut.result = tutorialResultText(tut.hint);
       finishTutorial('done', `🎓 ${tut.result}`);
     } else {
-      finishTutorial('moved', '🎓 Ход сделан другим сдвигом — подсказка первого хода снята.');
+      finishTutorial('moved', 'Обучение пропущено.');
     }
     return;
   }
@@ -2009,6 +2113,7 @@ function useSkill(id) {
   const beforeGrid = state.grid.slice(); // до применения — для детекта зарядки цепочки ↑+
   const forecastBefore = forecastNow();   // прогноз «до» — для дельт сводки (P0.2)
   const text = skill.apply({ ...skillContext(level) });
+  if (state.pin && state.grid.indexOf(state.pin) >= 4) state.pin = null;
   if (!text) {
     addLog(`${skill.name}: сейчас без эффекта — заряд не потрачен.`, 'log-me');
     return; // эффект не сработал — заряд не тратится
@@ -2057,6 +2162,16 @@ function toggleSound() {
 
 function bindUI() {
   document.getElementById('endTurn').onclick = endTurn;
+  const tempoButton = document.getElementById('tempoBtn');
+  if (tempoButton) {
+    tempoButton.textContent = 'Темп ×' + tempo;
+    tempoButton.onclick = () => {
+      tempo = tempo === 4 ? 1 : tempo * 2;
+      tempoButton.textContent = 'Темп ×' + tempo;
+      platform.saveTempo(tempo);
+      tempoButton.blur?.();
+    };
+  }
   // Окно «Продолжить» (P1.1): явное продолжение партии или явный сброс на новую игру
   const contBtn = document.getElementById('continueBtn');
   if (contBtn) contBtn.onclick = continueRun;
@@ -2074,6 +2189,7 @@ function bindUI() {
 
   // Кнопка «Колода» в шапке: посмотреть состав своей колоды в любой момент
   document.getElementById('deckBtn').onclick = () => {
+    if (!state || state.busy) return;
     const ov = document.getElementById('deckOverlay');
     if (ov.classList.contains('hidden')) renderDeckView('deck');
     else ov.classList.add('hidden');
@@ -2089,6 +2205,8 @@ function bindUI() {
   document.getElementById('draftReroll').onclick = rerollDraft;
   document.getElementById('pickCancel').onclick = cancelPick;
   document.getElementById('campfireHeal').onclick = () => campfireChoice('rest');
+  document.getElementById('campfireEvolve').onclick = () => campfireChoice('evolve');
+  document.getElementById('deckTabBestiary').onclick = () => renderDeckView('bestiary');
   document.getElementById('campfireTrain').onclick = () => campfireChoice('train');
   document.getElementById('campfireSkip').onclick = () => campfireChoice('skip');
   document.getElementById('deckClose').onclick = () => {
@@ -2099,6 +2217,7 @@ function bindUI() {
 
   // Кнопка «Лавка» в шапке: лавка открывается в узлах 🏺 на карте
   document.getElementById('shopBtn').onclick = () => {
+    if (!state || state.busy) return;
     const ov = document.getElementById('shopOverlay');
     const btn = document.getElementById('shopBtn');
     if (state.phase !== 'shop') {
@@ -2176,6 +2295,16 @@ function bindUI() {
     const inField = tag === 'input' || tag === 'textarea' || tag === 'select' ||
       !!(target && (target.isContentEditable || (target.closest && target.closest('input, textarea, select, [contenteditable="true"]'))));
     if (!inField && !anyOverlayOpen()) {
+      if (!state.skillTarget && !state.busy && !state.gameOver && state.phase === 'battle' &&
+          !e.altKey && !e.ctrlKey && !e.metaKey && e.key.startsWith('Arrow')) {
+        // Стрелка задаёт направление движения плитки в пустую клетку.
+        const gap = state.grid.indexOf(null);
+        const delta = {ArrowLeft:1, ArrowRight:-1, ArrowUp:4, ArrowDown:-4}[e.key];
+        const i = gap + delta;
+        e.preventDefault();
+        if (i >= 0 && i < 16 && isAdjacent(i, gap)) onTileClick(i);
+        return;
+      }
       // Клавиши 1–4: применение навыка из соответствующего слота панели (только в бою)
       if (/^[1-4]$/.test(e.key) && state && state.phase === 'battle' && !state.busy && !state.gameOver) {
         const id = skillSlots(meta)[Number(e.key) - 1];
@@ -2188,7 +2317,7 @@ function bindUI() {
     }
     if (inField) return;
     if (target && target.closest && target.closest('button, [role="button"], a, input, textarea, select')) return;
-    if (e.key === 'Enter' && !state.busy && !state.gameOver) endTurn();
+    if (e.key === 'Enter' && !e.repeat && !anyOverlayOpen() && !state.busy && !state.gameOver) endTurn();
   });
 }
 
@@ -2207,7 +2336,7 @@ function anyOverlayOpen() {
 
 export {
   upgrades, meta, campaign, lore, run as runStats, state as gameState, saveMeta, baseMaxMoves, baseMaxHp,
-  init, boot, continueRun, newRunFromMenu, saveRunNow,
+  selectRune, togglePin, bestiary, wearRobe, init, boot, continueRun, newRunFromMenu, saveRunNow,
   endTurn, victory, defeat, openShop, openMap, enterNode, startBattle, restartBattle, treasureNode, setSwapMode, onTileClick,
   pickDraftOffer, skipDraft, rerollDraft, deckTilePick, cancelPick, campfireChoice, shopReroll, smithStart,
   purchaseOffer, useSkill, cancelSkillTarget, skipTutorial,

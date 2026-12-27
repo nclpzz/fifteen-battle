@@ -6,20 +6,37 @@
    Игровая логика (урон, подсветка, механики) — без изменений.
    ===================================================================== */
 
-/* Пиксельный шрифт для кнопок, заголовков и плашек (кириллица + латиница).
-   Мелкие подсказки и тултипы остаются на Rubik — пиксель на них не читается. */
+/* Saga Pixel — два начертания Handjet с объединёнными контурами (см. img/fonts/Handjet.OFL).
+   Пиксельный шрифт для кнопок, заголовков и плашек (кириллица + латиница).
+   Подсказки и основной текст используют тот же шрифт с меньшим весом. */
 @font-face {
-  font-family: 'Handjet';
-  src: url('img/fonts/Handjet-var-cyrillic.woff2') format('woff2');
-  font-weight: 100 900;
+  font-family: 'Saga Pixel';
+  src: url('img/fonts/SagaPixel-Regular-cyrillic.woff') format('woff');
+  font-weight: 100 649;
   font-style: normal;
   font-display: swap;
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 @font-face {
-  font-family: 'Handjet';
-  src: url('img/fonts/Handjet-var-latin.woff2') format('woff2');
-  font-weight: 100 900;
+  font-family: 'Saga Pixel';
+  src: url('img/fonts/SagaPixel-Bold-cyrillic.woff') format('woff');
+  font-weight: 650 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Saga Pixel';
+  src: url('img/fonts/SagaPixel-Regular-latin.woff') format('woff');
+  font-weight: 100 649;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Saga Pixel';
+  src: url('img/fonts/SagaPixel-Bold-latin.woff') format('woff');
+  font-weight: 650 900;
   font-style: normal;
   font-display: swap;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
@@ -39,9 +56,9 @@ html, body { margin: 0; padding: 0; }
   --gold: #ffd166;
   --emerald: #5fffb4;
   --blood: #ff7676;
-  --font-title: 'Handjet', 'Philosopher', Georgia, 'Times New Roman', serif; /* кнопки, заголовки, имена */
-  --font-ui: 'Rubik', system-ui, -apple-system, 'Segoe UI', sans-serif;       /* подсказки и мелкий текст */
-  --font-pixel: 'Press Start 2P', 'Rubik', 'Courier New', monospace; /* цифры/бейджи: однозначные 8-битные цифры */
+  --font-title: 'Saga Pixel', 'Philosopher', Georgia, 'Times New Roman', serif; /* кнопки, заголовки, имена */
+  --font-ui: 'Saga Pixel', system-ui, sans-serif;       /* подсказки и мелкий текст */
+  --font-pixel: 'Saga Pixel', monospace; /* цифры/бейджи: однозначные 8-битные цифры */
   --tex-noise: none;   /* задаются скриптом installTextures() через SVG feTurbulence */
   --tex-bricks: none;
   --tex-paper: none;
@@ -1086,11 +1103,11 @@ button.offer:hover:not(:disabled) {
    эмодзи, поэтому у значка свой крупный размер — иначе он рисовался 10-пиксельным шрифтом слота. */
 .inv-slot .inv-em { font-size: 20px; line-height: 1; pointer-events: none; }
 .inv-slot:hover, .inv-slot:focus { filter: brightness(1.22); outline: none; }
-.inv-slot.inv-new { box-shadow: 0 0 0 2px #ffd166, 0 0 14px rgba(255, 200, 80, 0.65); animation: inv-pop 0.45s ease-out; }
+.inv-slot.inv-new { animation: inv-pop 0.45s ease-out; }
 @keyframes inv-pop {
-  0% { transform: scale(0.6); box-shadow: 0 0 0 0 rgba(255, 200, 80, 0.85); }
-  60% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(255, 200, 80, 0.25); }
-  100% { transform: scale(1); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.7); }
+  0% { transform: scale(0.6); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
 }
 .inv-slot .inv-eff {
   position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);

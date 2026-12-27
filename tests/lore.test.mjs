@@ -234,7 +234,7 @@ test('вкладка «Летопись» в окне колоды показы�
   render.renderDeckView('lore');
   html = document.getElementById('lorePanel').innerHTML;
   assert.match(html, /Открыто: <b>3<\/b> из 3/);
-  assert.match(html, /памятная рамка/);
+  assert.match(html, /у окна итогов золотая рамка/);
 });
 
 test('итоги: одна невыполненная цель (0/3, 2/3), условие при отсутствии плитки и рамка при 3/3', async () => {

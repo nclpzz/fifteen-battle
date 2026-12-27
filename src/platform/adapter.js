@@ -100,6 +100,19 @@ export const platform = {
     return writeRaw(KEYS.lore, JSON.stringify(lore || {}));
   },
 
+  loadBestiary() {
+    try { return JSON.parse(readJson('pyat_codex')) || {}; }
+    catch { return {}; }
+  },
+  saveBestiary(data) { return writeRaw('pyat_codex', JSON.stringify(data)); },
+
+  loadTempo() {
+    const n = Number(readJson('pyat_tempo'));
+    return [1, 2, 4].includes(n) ? n : 2;
+  },
+
+  saveTempo(n) { return writeRaw('pyat_tempo', String(n)); },
+
   async share(title, text) {
     try {
       if (navigator.share) {

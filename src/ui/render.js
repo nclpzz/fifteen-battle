@@ -1,12 +1,13 @@
-import { isAdjacent, makeTile, tileDef, isUpgradable, draftPromiseFor } from '../game/board.js';
+import { isAdjacent, makeTile, tileDef, isUpgradable } from '../game/board.js';
 import { inventoryDuration, goodGroup, firstShopSwapPromise } from '../game/shop.js';
-import { colBoost as gridBoost, colBoostInfo as gridBoostInfo, colCurse as gridCurse, effectivePower, tileBasePower, forecastTurn, compassDeltas } from '../game/combat.js';
+import { ENEMIES } from '../data/enemies.js';
+import { pinnedColumn, PIN_RESERVE, evolutionFor } from '../game/board.js';
+import { RUNES, RUNE_STEPS, runePlan, colBoost as gridBoost, colBoostInfo as gridBoostInfo, colCurse as gridCurse, effectivePower, tileBasePower, forecastTurn, compassDeltas } from '../game/combat.js';
 import { hintText as tutorialHintText } from '../game/tutorial.js';
 import { NODE_TYPES, availableNodes } from '../game/map.js';
 import {
-  shopPrice, depthMarkup, smithPrice, rerollPrice, campfireHeal, CAMPFIRE_HEAL_RATIO, enemyRewardWithProgress,
-  WARDEN_SHIELD_GAIN, WARDEN_SHIELD_CAP, ROBBER_STEAL, ROBBER_LOOT_BONUS,
-  HUNTER_MOVE_THRESHOLD, HUNTER_ATTACK_BONUS, ECHO_BONUS_BY_NEIGHBOR, HP_PER_REWARD_GOLD,
+  RUNE_LEVEL_GOLD, shopPrice, depthMarkup, smithPrice, rerollPrice, campfireHeal, CAMPFIRE_HEAL_RATIO, enemyRewardWithProgress,
+  critChancePercent, ECHO_BONUS_BY_NEIGHBOR, HP_PER_REWARD_GOLD,
 } from '../data/balance.js';
 import { RARITIES } from '../data/tiles.js';
 import { groupInfo } from '../data/shop-config.js';
@@ -56,473 +57,23 @@ function installTextures() {
   root.setProperty('--tex-paper', 'url("data:image/svg+xml,' + encodeURIComponent(paper) + '")');
 }
 
-/* ===== 2. Пиксель-арт персонажи (SVG-символы строятся из матриц) ===== */
+/* ===== 2. Значки плиток и факелов (SVG-символы строятся из матриц) ===== */
+const jewelPalette = { w:'#f3ffff',d:'#6f91ad',b:'#43c6f4',k:'#3161e3',v:'#b865ff',g:'#f49f31',y:'#ffe579',l:'#c2ff72',p:'#2a1741',r:'#fc4650',x:'#121125' };
 const PX_ART = {
-
-  /* Гоблин-мародёр (id: goblin) — 45x36, направление сохранено: ВЛЕВО */
-  goblin: { w: 45, h: 36,
-    pal: { a: '#000000', b: '#6a7b3f', c: '#9baf62', d: '#df4a36', e: '#b52c2d', f: '#851b25', g: '#5b3c32', h: '#a6988b', i: '#7f4533', j: '#d5cdbd', k: '#361d17', l: '#374025', m: '#ecc143' },
-    rows: [
-      '................aaadddeaa....................',
-      '...............aeedddddeeaa..................',
-      '..............aeeddddddde.aa.....aaaa........',
-      '.............aeedddddddeeefaa.aaaccca........',
-      '.............aeeddddddeeef.aaaccccca.........',
-      '........aa..aadaaddddeeeffaaccccaba..........',
-      '.......aaaaaaaaaaaadddeefacccaa.bba..........',
-      '........aaaaaaa.bbaaadeeaaccaa.bba...........',
-      '.........abaaabbbccaaaeefacaa..baa...........',
-      '.........abaaabbbcaaaaadffba..bba............',
-      '..........a.aaabbaadmabdefabbbbaaaa..........',
-      'aa.........aabcccbbbbbbadffaaaaffeaaa........',
-      'aja........aabccbbbbbabaeffkaffedeefa........',
-      'ajja........aaccbbbbaabbae.kafdddddffa.......',
-      'ajhja.......aaccaabaabbbaeaa.fddddaaaa.......',
-      'ahhjja.......aaaaaaabbaaefakffddeab..aa......',
-      'lahhjaa......aaabbbbbaafeaa.feeaabbbbbba.....',
-      '.ahhhjaa......afabbbaaafffffaaaaabbbbbbbaaa..',
-      '.ahhhhja......affaaaaaaffeeaaaaaaaaabbccccaa.',
-      '.aahhhhjaaa...aaaaakkfffeeabb..aa..aaacccccca',
-      '..ajhhhhaaaa.aa..aaaffeeeabbbb.aa...acc.cccca',
-      '...ahhhaaaaaabbbb.aaaaaaabbbbba.a...acaaaccca',
-      '....aahiiacccbbb..a.aaaaaaaaaggaaa..aaa.acba.',
-      '.....aaaaaccbbbbaa..aaaaaaaaggaa..a..a...aa..',
-      '.....aaabccabbaaa..a.aaaaiiaaa.ii..a.........',
-      '.....aaabbbaaba..aabbbbgaaaggggiiaaaa........',
-      '........abbbaaa..accbbb.aaggagiabbbaaa.......',
-      '.........abbaga.abcbbb..aaaaaa.abbbbbaaa.....',
-      '..........aaaga.abbbaaaaa....aa.bbbbba.ga....',
-      '............aa..agbaaaa........aa.bbaaa.aa...',
-      '................agiii.a.........aaaaa..gga...',
-      '.................ggg.aa...........aaaaaggg...',
-      '...............aagggg.a.............aa.gg....',
-      '..............aaiiiig.a.............aaiiii...',
-      '..............aaaaaaaaa.............aaaaaaa..',
-      '..............aaaaaa.................aaaaaa..'
-    ] },
-
-  /* Зомби-громила (id: zombie) — 39x33, направление сохранено: ВЛЕВО */
-  zombie: { w: 39, h: 33,
-    pal: { a: '#000000', b: '#b9c6ab', c: '#7e8a74', d: '#423d38', e: '#646b64', f: '#996745', g: '#6c2531' },
-    rows: [
-      '..........daaaad.......................',
-      '.........abbbbbba......................',
-      '........abbbbbbbca..aa.................',
-      '........abbbbbbbc.abbbd................',
-      '.......abbbbbbbbc.bbba.................',
-      '.......abbbbbbabcbbcddd................',
-      '........aaabaaabbbcccaaaaa.............',
-      '........aaababbb.bccabbbbbaa...........',
-      '........abbbbbbb.dac.bbbbbbad..........',
-      '........abbbbbbbb.dccbbbbbbbba.........',
-      '........aaaaaaabbadccbbbbbbbbba........',
-      '........aaaaaaaaadd.bbb.bbbbbbba.......',
-      '.........aabbbaadd.bbbbbd..bbbbbba.....',
-      '....a.....aaaaa.ddbbbbb.ddabbcbbbaa....',
-      '..aaba...aeeea.edggbbbbdddaaccbbgga....',
-      '..aabbaaaceee.aeggggbbbc.dddaa.bggaa...',
-      '.aabaeecccceeeaa.ccccbccc.a.ddagggga...',
-      '.addeeebccceea..acccbbcccdad...abbbbd..',
-      'aadd..abbeeaa...aeeccbbbcada...aabbba..',
-      'aaaaaaabaaa....aaaeeaaaaa.da...abbbbca.',
-      '.aaa..aaa....aaadd.ffaa.d..a..abbbbbcca',
-      '..a...aa....aaff.dddd...ff.a..adabbbbba',
-      '...........adffff.d....ffffa..dddababba',
-      '..........aacfff..daadffff.a....adcdaba',
-      '.........acccbd...aaaafffff.a...daa.aa.',
-      '.........acbbbdddd...aafffff.a.........',
-      '.........aabbccad....aa..fffead........',
-      '..........aacccaa.....addddecca........',
-      '...........acc.a.......aa.eeccca.......',
-      '...........accca.........aaeecca.......',
-      '.........abccccca.........aebbcca......',
-      '........aabbbccca........accbbbca......',
-      '........aaaaaaaaa........aaaaaaaa......'
-    ] },
-
-  /* Паук-ткач (id: spider) — 42x24, направление сохранено: ВЛЕВО */
-  spider: { w: 42, h: 24,
-    pal: { a: '#000000', b: '#514469', c: '#1e162e', d: '#b3273c', e: '#8a1120', f: '#dd4324' },
-    rows: [
-      '................accaacca..................',
-      '...............cbbbdebbbca................',
-      '.............cabbddddddbbbc...............',
-      '............abbbeedebbddbbbc..............',
-      '............abbbbbbbbdbbbbbca.............',
-      '...........abbddebbbdddbbb.cc..aaaa.......',
-      '...........abbddddbbbddbb...a.abbbbba.....',
-      '.......aaa.accccddbbeee...cccabbb.bbbc....',
-      '......aabbacacccccccce...cccabb.caa.bba...',
-      '.....aabbbbcacccaaacccccccccbb.aa.ac.bbc..',
-      '....acbcaabbaaabbbbbacccccabb.aaaa.aaa.ba.',
-      '...abbbcaac.aabbbbbbbacaaaab.aabbba..caca.',
-      '...abbaaabaaaabbbbbbb.aabbc.aabbbbba...ccc',
-      '..cbbaaabbcaafcbbbfec.abbbacbbcaabbbc..aca',
-      '..abca.abcccaffacffdcaaabbaa..aaaabba...ca',
-      '.abba.abbaccaccbbadecccaabbaaa...abbbc..ca',
-      '.aba..abaa.caccbbbaaccccabbaa.....abbb..ac',
-      '.abc.abbc...abaccbaacaaaabbaa......abba...',
-      'aba..cbba..aabaaaaacca..acbba......cbbbc..',
-      'aba..aba....abaaaaaba....abba......aabba..',
-      'aba..aba....aaaccaaa.....abaa.......abba..',
-      'aba..aba.....ac...c......aba........abaa..',
-      'aa...aba.................abc........abcc..',
-      '.a...aba.................aba........aba...'
-    ] },
-
-  /* Вампир (id: vamp) — 35x32, направление сохранено: ВЛЕВО; восстановлена вторая нога */
-  vamp: { w: 35, h: 32,
-    pal: { a: '#000000', b: '#260a13', c: '#c02b2a', d: '#473f65', e: '#821621', f: '#d4dbf1', g: '#a1a5d0', h: '#480e1d', i: '#231e39', j: '#4c4343', k: '#8586af', l: '#5d5985', m: '#be8b92' },
-    rows: [
-      '........aa..aaaaaaa................',
-      '........ddaad.....ia...............',
-      '........add..iiiiiiba..............',
-      '........a..aiiiaabiia..............',
-      '.........aaffaaffgiiaaeaa..........',
-      '.........aaffffffgaaaaeccb.........',
-      '.......bahaafffaagafka.ccca........',
-      '......bcehaaagbbhgggdaeccaaa.......',
-      '......bcchaagggffkkgaecaa..........',
-      '.....aabbehafffffkkaeea............',
-      '.........beaaaabgkaeeabbab.........',
-      '....a....beaaaaggaaehhhee.bb.......',
-      '.aaaaa..aeeaaaaaaaaahccccceeb......',
-      'aaakaf..eeaaaaaaaeeaabaaaccceb.....',
-      '.aakgfaaaaaaaaaffaaaa..dddacceb....',
-      'agkkggada..aaaccebd.aabddddaccb....',
-      'agagggadd..aa.ccbdd.baaaddddaccb...',
-      '.a.aggad...aa..bbd..bbbbffddbccb...',
-      '.....aa..aa.aa.abbaaabbafggbbbccb..',
-      '.....aaaab..aaahhaa.abbaffgkahbcb..',
-      '....aea.....aaahcjaaaabbaafkhhbccb.',
-      '....ce.....addaaa.jd.abbaaakahhccb.',
-      '...bc.....addd....ddd.abhaaae..bcb.',
-      '..bcc....adddj.aaa.ddd.ahhheee..ccb',
-      '..bcc...addd..aa.aaddddba..eee..ccb',
-      '..cc....add..aa...aaddddaa..eee.ccb',
-      '.bc.....a...aa.....adddiaaa.ebb..cb',
-      '.bc....ha...aaaab.aaaddidda.b..bbcb',
-      '.bcb...aaj..a...aa...addidja....bcb',
-      '.bb....ajj..a.........addijja....cb',
-      '.bb...ajjj..a.........ajjddjja.....',
-      '.....aaaaaaajj........aajjjjjja....'
-    ] },
-
-  /* Некромант (id: necro) — 37x35, направление сохранено: ВЛЕВО */
-  necro: { w: 37, h: 35,
-    pal: { a: '#000000', b: '#5c5282', c: '#3e3562', d: '#e1ddbd', e: '#2b443a', f: '#998880', g: '#64e15e', h: '#91583f', i: '#44c44a', j: '#6a3b2e', k: '#cabea8', l: '#6e8860', m: '#a0f85e', n: '#4e9649' },
-    rows: [
-      '.............aaaa...............ege..',
-      '............aaaaaaa............eeiie.',
-      '..........aabbbbbbaa..........eiigiee',
-      '.........aabbbbbbbbbaa.......eeiiggie',
-      '.........abbbbbbbb.bbba......aaaaggge',
-      '........abbabbbbb...bbba...aadddddag.',
-      '.......aaaaaaabb......aa..aaddddddda.',
-      '.......acaaaaaabb..aaa....addddddddaa',
-      '.......aca.aaaaabb..a.....aaaddddffaa',
-      '.......acaga.gmnbb...a....aaaaaaaffaa',
-      '.......acaga.ggaab....a...addaaadffa.',
-      '.......aca.cee..abc...a...adddddffa..',
-      '.......aaaaaae.aac..aa....aaaadaaa...',
-      '.......accaaaeaaaaaaaa....aaaaaaa....',
-      '........aaaaaaaaaaabbc....aahjaaa....',
-      '..aaaa..a.aaaaaaaabbaaaa...afeaaa....',
-      'aaaaaa..aaaaaaaaaaaa..aaaaaaaaa......',
-      'aaallkaacacccbbbbba.bbb.aaaaaa.......',
-      'aaaeaeaccacccccbb.a.bbbbbaaaaaa......',
-      'aaaeeeaccaaccbbb.aaabbbbaaaffaa......',
-      '.aaaeeac.aaaaabb.aaa.ccbaaaffa.......',
-      '...aaaac.aaahaaaa.aaa.ccaaaaaa.......',
-      '...a.aac.aaahaaaaaaaa..caajaa........',
-      '...a.aa.aaaaaaa.b..aaa.caajaa........',
-      '...aaaaaabbaa.abbc.aaa.cahjaa........',
-      '...acacabba.a.abbb..aa.cahaaa........',
-      '...acacabaeeaaabbbb..aaaaha.aa.......',
-      '....aaabbae.a.abbbb..aaafja.aa.......',
-      '....aaabac.aa..abbbb...aaa.cc........',
-      '.....abaa..aa..abb.bc.aaaa.ca........',
-      '....acca...aaa.abb..c.ahaacc.........',
-      '...accaaa..a.aaaabb...aha.aa.........',
-      '..abbbaac..aaaaaabbbbahjaaaa.........',
-      '...aaaaccaaa....abbbbahjaa...........',
-      '....aaaaaa.......aaaaaaa.............'
-    ] },
-
-  /* Каменный голем (id: golem) — 44x32, направление сохранено: ВЛЕВО */
-  golem: { w: 44, h: 32,
-    pal: { a: '#b2aa9f', b: '#000000', c: '#5d5953', d: '#3e3936', e: '#94a066', f: '#889d41' },
-    rows: [
-      '.............bbbbbbc.ceeeab.................',
-      '............baaaaaabcbbaaab.................',
-      '...........baaaaaaa.baaacc..bbbd............',
-      '..........daaaaaaa.caaaaccccabbbb...........',
-      '..........baaaaaaaacaaaa.bcaaaaaab..........',
-      '........bbbaaaaaaaccaaaa.baaaaaaaabc........',
-      '.......baabbbaabbbccaaaaccaaaaaaaaabbd......',
-      '......baaabbbbbbbbacaaaacaaaaaaaaaaaeb......',
-      '......baaabaaaabbaaacaaccaaaaaaaaaaeebb.....',
-      '......baa.baaaaaaaacca.cc.aaaaadaaaaabb.....',
-      '......bbacbabbbbbaacddd.bb.aaaddaaaaabb.....',
-      '......bbccbbaaaaaaacdd.abbb.aadaaaacb.bbbb..',
-      '.......bcc.bbbaaaabdddaaabb..b..aacc.bbaaeb.',
-      '.......cccbbbbbbbbddcaaaafdbbbb..dddcaaaeeb.',
-      '....bbbcac.bb..ccdd.faaaffddddbbbdddaaaaeebb',
-      '...babbdacc.bbccccaeeeeefdd.db.ddbaaaaaaaaab',
-      '..baaaddd.c.bbccccccffffdd..bb..dbaaaaaaaaab',
-      '..bbaaaacddbb.bbccccdddd...bb....baaaaaaaaab',
-      '.bbbaaaaccdb...bbcccccc.bbbbb.....bcccaaaaab',
-      '.baaaaaacc.b....bbbdcffbbdddb....bbccccdcaab',
-      '.bbaaaaaa..b...bbbddffffbbbbbb...baaaaaacdb.',
-      '.bbaaaaa..db..bccccccfffbbaaabddbaaaaaaaabb.',
-      'bbaddaaab.b..bbaaccbcccbbaaaabbdbaa.aaaaaab.',
-      'bbaaaddabbb..bbccc.bb.bb.aadd.bbbbbaaaaaaab.',
-      'bbaaaadaaab.bcaaaccbbbbbbbaaaabddbbaaaaaabb.',
-      'bbaaaabbaab.bcaacbb.....bbaaaabbdb.abbdaab..',
-      'bb.aabbbbb..bcccc.b.....bbbaaaabb.bbbb..b...',
-      '.bbaadbbbb...bccacb......bbccaacb....bbb....',
-      '.bbbaab.b...bbccacb.......b.ccccb...........',
-      '..bb.a.b...caaaacccb.....bbbaaaabb..........',
-      '...bbbb....bbbbbccb.......bbbbbabb..........',
-      '...........bbbbbb.........cbbbbbb...........'
-    ] },
-
-  /* Молодой дракон (id: dragon) — 45x33, направление сохранено: ВЛЕВО */
-  dragon: { w: 45, h: 33,
-    pal: { a: '#d74423', b: '#000000', c: '#220910', d: '#de6636', e: '#ee8d4c', f: '#741826', g: '#471e19', h: '#a74634', i: '#9c1b26', j: '#b09284', k: '#7b6658', l: '#d8ac95', m: '#fcc778' },
-    rows: [
-      '............gb.gc...b.......ggbbc............',
-      '...........bbbccag.cbb....bbdabbb............',
-      '.........gbbbbcffabjbb....badabb.............',
-      '........bbbbbcffcjmbj.....baabbbc............',
-      '......bbbbbaaffjbjkbb.....baaccaacc..........',
-      '......baaddabbmjbjbk......baag.cfaab.........',
-      '.....baaddaaadbbbkffgg....bacgf.gc.aag.......',
-      '..bbbbadddbaaajbbgaigc....bac.fad.gfaac......',
-      '.baaaaaadcaaaaaabcccg....caac.fadd..gfac.....',
-      'bbaaaaaaaaaaaaaaacccg....ca.c.fidddd.gaac....',
-      'bbaaaaaccabcaaaabbgccg.bcaafcddfdeedddffac...',
-      'bbaabgcccedda.aa.bggggddaaffdddfaeeedd.faac..',
-      '..bbgggaafdda.gf.ccggddaa.f.dddfieeeddddaac..',
-      '....cccceddgcb....ccdaaaff.dded.addeedddaaac.',
-      '....bfceebbbb.d....daacgff.ddee.fddeeeddddac.',
-      '....bbeee...cddd..aa.ff...dddeedaadeeeeeddaac',
-      '......bb....ddeedaddafb.addeeeeddideeeccdddac',
-      '............fceefadaa..fadddeeeddiee.....ccac',
-      '............bddeefadd.cfbbbb..bdd.c.......cac',
-      '............beeeedf.dacf.cb.....b.b........cc',
-      '............bbeeeedffaagc.bc.....cc..........',
-      '.............beeeeddda.cc..bc.........ccc....',
-      '............ffceehhadaaaa...ac.....cgcccccc..',
-      '..........ccfffhhhcaaaaaaafaaac....aigcaaaac.',
-      '..........caa.ffhhbbbddaa.cgaacg..ciifggc.ic.',
-      '.........baaaa.fbbbbbdda..c.aaaacgcccaaccc.c.',
-      '.........baaa..bbbbbbadaacg..aaaaacaaacc.....',
-      '.........baa..cc....baaa.gb...aaaaaaaic......',
-      '..........bbaic......cb.a.bbbhaaaaaahb.......',
-      '........bbbaaac.....bba.aagccbbdhhhbb........',
-      '.......cbaaaa..b....caaaaaib...bbbb..........',
-      '.......bbbbbb......bbbbbbbbb.................',
-      '.......bbbbbb......bbbbbbbb..................'
-    ] },
-
-  /* Призрак (id: ghost) — 41x35, направление сохранено: ВЛЕВО */
-  ghost: { w: 41, h: 35,
-    pal: { a: '#ccd8f3', b: '#203b69', c: '#9eb2e2', d: '#7996d2', e: '#4d638e', f: '#162844' },
-    rows: [
-      '................bbaaaacbb................',
-      '..............bbaaaaaaacbb...............',
-      '.............bbaaaaaaaaacb...............',
-      '.............baaaaaaaaaaccb..............',
-      '............bcaaaaaaaaaaacbb.............',
-      '............baaaaaaaaaacccbbb............',
-      '...........bccffaabbbaaaccbabb...........',
-      '...........babffaafffaaaccbbbb...........',
-      '...........babffaabbbaaaccbeee...........',
-      '...........bbafaaabbbaaaccbeee...ebbb....',
-      '....bb.....ebaaaffaaaaaaacbeeeeebbaaabe..',
-      'ddbbaab...eebaaabbaaaaaaaccbeeebaaaaaabe.',
-      'dbbbaaabb.eebaaabbaaaaaaaaacbbbaaaaaaaab.',
-      'bbaaaaaabb..bcaaaaaaaaa.aaaaaaaaaacccaabb',
-      'bbaaccaaabbbbcaaaaaaaaa.aaaaaaaaacbbccacb',
-      'bbaacccaaabbbcaaaaaaaaa..aaaaaaaccbbbcccb',
-      'bbabbbbcaaaac.aaaaaaa.aa.daaaccccbb..bcab',
-      'bbbb..bbcaaac..aaaaaaa...d.acccccbe..bbbb',
-      '..b...bbcccccc.aaaaaaa...eccbbbccb....bb.',
-      '.......bbcccccc.aaaaa.....dcbebbcb.......',
-      '.......bbbcccbccccaaaa..a...beeecb.......',
-      '........bbcc..bcc.caaa..ca..bbeeeb.......',
-      '.........bbcd.b.c.caaa..ccc..bbeeb.......',
-      '..........bcdbbbcc.ccaa.cccc.ebeedbb.....',
-      '...........bdbbb.ccccccc.cccc..dedccb....',
-      '...........bbb.eb.cccccc..ccccddddcccb...',
-      '............e...bddcccccc...ccccddddddb..',
-      '................ebd.cccccc..cdddbbbbbdb..',
-      '.................bbddddccccd.bbbbb..bb...',
-      '..................bbdddddccddbbe.........',
-      '...................bbbddddccddee.........',
-      '....................bbbddddccdbe.........',
-      '......................bbbdddddbbb........',
-      '........................bbbdddccbb.......',
-      '..........................bbbdbbbb.......'
-    ] },
-
-  /* Страж-щитоносец (id: warden) — 36x32, направление сохранено: ВЛЕВО */
-  warden: { w: 36, h: 32,
-    pal: { a: '#000000', b: '#8e8199', c: '#2d2936', d: '#7f9dd1', e: '#dcd5d3', f: '#385390', g: '#5f526e', h: '#946948', i: '#cea777', j: '#c1b6c2', k: '#f8dda4', l: '#2b3c6a', m: '#c1afa0', n: '#6072a1', o: '#4075bb' },
-    rows: [
-      '.............aeffffa................',
-      '.............affffffa...............',
-      '.............affaafffc..............',
-      '............bbaeebbaff..............',
-      '...........abbbeebbblc..............',
-      '...........abbbebbbbac..............',
-      '..........aabbbbebbbac..............',
-      '..........aabbbeebbbbaaaaba.........',
-      '..........aaaaaabbbbbaabbeea........',
-      '......aa.ababaaaebbbbajbeeebb.......',
-      '....caeeaababaaaebbbajbbeeebba......',
-      '...babeeeeaaaaaabbbaac.bbbbbaccc....',
-      '.aabbffdeeeeaaaabbccaccbbhhbjbbbb...',
-      'aabbffdddddeeaaaaaccaaccchabjbeeba..',
-      'abbfffdddddgeacccccbbacccabbbbbaa...',
-      'aabfffeddddgeeccccbbbhcccchbjaca....',
-      'aabffieedddgeeccbbbbbbccaahhacccaa..',
-      'aabfiiekkkdgeaccbbbbbbb.aaacccbeda..',
-      'aabffiikdddbbaaa.bbggbb.ccccabbdda..',
-      'aabfffiddddebacaaaagggbcaaccaboddaa.',
-      '.ablffiddddebacaahkkhhhaaa..caaoaaaa',
-      '.abbffiddddbbaccahhkhhaa..ac.aafdffa',
-      '..ablffdddebaaccchaaaaagggcc.affddfa',
-      '..ablffdddebaacccagbbacggaaaccfadffc',
-      '..abbffddeeaabccccabbac.geebaccacfa.',
-      '...ablfdeeeabbbacaaaaaccabebbgccaa..',
-      '....abbebbacbbbaa.....aabbbbbg......',
-      '....abbjbaacggga.......cacccbgc.....',
-      '.....babccccgg.a........ac.bbba.....',
-      '......aaccbbbg.a.........abbbbba....',
-      '........aaaaaaaa..........aaaaaa....',
-      '........aaaaac............aaaaaa....'
-    ] },
-
-  /* Мимик-грабитель (id: robber) — 43x34, направление сохранено: ВЛЕВО */
-  robber: { w: 43, h: 34,
-    pal: { a: '#000000', b: '#d49f67', c: '#80539d', d: '#40295c', e: '#855339', f: '#171023', g: '#d89527', h: '#5d4e48', i: '#44311c', j: '#f2bf59', k: '#925617' },
-    rows: [
-      '.............accccccaa.....................',
-      '...........aacccccccccaa...................',
-      '..........aaccccccccccccaa.................',
-      '..........acccccccccc.ccccaaaaaa...........',
-      '.........accccccccccc.ddaaagggaaa..........',
-      '........accaaadcccc.c.daajgggigkba.........',
-      '.......accaaaaaaaccc..daggajjigjbaf........',
-      '.......aaaaaaaaaaaccc.ddeeagggggaaea.......',
-      '.......adaaaaffaaaacc..ddagggaaabbbaaa.....',
-      '.......adaaaaiiaffaacc.ddaaaabbbbbbbbba....',
-      '.......ad.aaaebaafeacccdfa.fbb..bbbbbbba...',
-      '.......adcaeebbbbbeaacddaaaaefaibbbbbbbba..',
-      '.......accaaeaaaabeaacdaabbbaaa.bbbbbbbbaa.',
-      '........acfaaeeeeeaaddfaaeebbifebbbbbbbbba.',
-      '.........addaaaaaaaaaaffaebbbbacabbbbbbbba.',
-      '........aaaddaaaaaaaaa.eaeebbeacabbbbbbbbea',
-      '.......ad..aaa...daf...aaaeeeeaccabbbbbbbba',
-      '.....aaccdd.aa.aaf.dd..aaaaaeadddabbbbbbb.a',
-      '....acccccd.aa.heedddd..aaaafdddfabbbbbbe.a',
-      '..faaafccc..aaa.deaddd..aaaaadddaebbbbbeeai',
-      '.aabbbeacc.a..aaaaaaadaa.a..aaaa.eebbb..ea.',
-      '.abbbbbaa.aa..aaaebfeeeaaaa..fa..ee.....a..',
-      'aebbbffbaaa..aa.aeeeeaaf..aa..aa.......af..',
-      'aeeibaabaa..aadd.aaaa.ddd..aa...ai.aaaai...',
-      'aaieaaaaa..aadddd.a...dddd.aa....aaaa......',
-      '.aaaaaaa..aaehhd..aaaa.dddd.aaaa...........',
-      '..........addhhf.faaaaa.dddffaaga..........',
-      '..........a.dd.daa....aa.d.ffaggga.........',
-      '..........aaa...aa.....aaff..aggga.........',
-      '...........aa.hhaa......aa.ff.agff.........',
-      '...........aafh.a........aaaf.faaaaa.......',
-      '..........aeee..aa.........a...agggaa......',
-      '.........aeeeee.aa.........a...aggga.......',
-      '........aaaaaaaaa..........aaaa.aaaf.......'
-    ] },
-
-  /* Охотник за головами (id: hunter) — 41x31, направление сохранено: ВЛЕВО */
-  hunter: { w: 41, h: 31,
-    pal: { a: '#000000', b: '#704136', c: '#6c7d48', d: '#8f5c43', e: '#dcb798', f: '#4c5f35', g: '#b9947d', h: '#31211a', i: '#ecd8c9' },
-    rows: [
-      '.........a..........aacccccaa............',
-      '........aaa........acccccc..aa..aaa......',
-      '........aaaa......aacccccc.aa..aaaaa.....',
-      '........aaaab.....aaaacccc.aa..agaeaaa...',
-      '.......ada..aa...a.aaaacc...a..aeeeaea...',
-      '.......dda.......aaa..aacc..aaaaeeeeea...',
-      '......ada........aaaabaaac...aaabaaea....',
-      '......ada.......aaaaeeeeaa.aaaaabaaa.....',
-      '.....ada.........aaadbeeaaaaaaaabbba.....',
-      '.....ada.........aaaaaaaaaaaaaaaa.aa.....',
-      '.....ada.........aaaaeeeeaeedffaaaa......',
-      '.....adba......aaaaaabbeeedddfffaa.......',
-      '.....aaba..aaaaaabb.aabgaadbaffaa.a......',
-      '.....aiiaaaaadeebb..baaaaaaa..aac.aa.....',
-      '..aaaaaaeeadddbeb.aa.aaaaaaaaaaaff.fa....',
-      'aaeeaaaaadddddbbbaaaaabd....aaaaafffffa..',
-      '.aaa.aaeaaa.d.aaa.aaabbbffaaaaa..accfffa.',
-      '......aaaaaaaaaa..aaaaaaaaaaaa...aacccffa',
-      '.......aaa........aaaaddaaaaaa....aacccfa',
-      '.......aaa.......aaaaaaab..c.aa.....accfa',
-      '.......adb......aaaaaaabddcccaaa....aacca',
-      '.......adaa.....aabaa.abbddccaa.a..aaacca',
-      '........aaa....abbbb..aaaadaadba..a..aca.',
-      '........adda...abbbb.aaaaaabbdbba.....a..',
-      '.........ada..abab..aa..aaaa.bbbaa.......',
-      '..........aaa.abaa.aaaa.aa.a..bbba.......',
-      '...........aaaaabb.a..a.a...a.abba.......',
-      '............addbb.a.........aa.bba.......',
-      '............aaab.a...........aabba.......',
-      '...........aaabb.a...........a.bbbb......',
-      '...........aaaaaaa............aaaaba.....'
-    ] },
-  hero: { w: 30, h: 36,
-    pal: { o:'#100b18', h:'#56478a', H:'#8673c2', d:'#372c5c', f:'#0c0814', e:'#ffd166',
-           r:'#453770', R:'#62519c', s:'#2a2145', t:'#d9a441', w:'#7d5230', W:'#a56d3e',
-           q:'#b85c12', g:'#ff9a2e', G:'#ffc45a', c:'#ffe9a8', p:'#dba576', B:'#4a3220' },
-    rows: [
-      "...........ooo................",
-      "..........oHHHo...............",
-      ".........oHHhhho..............",
-      "........oHHhhhhho.............",
-      ".......oHhhHhhhhho............",
-      "......oHHhhhhhhhho...." + "..qqq.." + ".",
-      "......oHhhhhhhhhho...." + ".qgggq." + ".",
-      ".....oHHhhfffffhho...." + "qgGGGgq" + ".",
-      ".....oHhhfeefeefhho..." + "qGGcGGq" + ".",
-      ".....oHhhhfffffhho...." + "qgGGGgq" + ".",
-      ".....oHhhhhhhhhhdo...." + ".qgggq." + ".",
-      "....oHHhhhhhhhhhhddo.." + "..qqq.." + ".",
-      "....oHhhhhhhhhhhhdo......wW...",
-      "...oHHhhhhhhhhhhhdo......wW...",
-      "...oHhhhhhhtttthhhdo.....wW...",
-      "..oHHhhhhhhhhhhhhhdo.....wW...",
-      "..oHhhhrrrrrrrrrrhhhdo...wW...",
-      ".oHhhrrrRrrrrrrrrrhhhdo..wW...",
-      ".oHhrrrRrrrrrrrrrrrrrdo..wW...",
-      ".oHhrrrRrrrrrrrrrrrrrsRo.wW...",
-      ".oHhrrRrrrrrrrrrrrrrrRoppp....",
-      ".oHhrrrRrrrrrrrrrrrrrRoppp....",
-      ".oHhrrRrrrrrrrrrrrrrsddo.wW...",
-      ".oHhrrrRtttttttttrrrsdo..wW...",
-      ".oHhrrrRrrrrrrrrrrrssdo..wW...",
-      ".oHhrrsrRrrrrrrrrrsssdo..wW...",
-      ".oHhrssrRrrrrrrrrssssdo..wW...",
-      ".oHhrsssrRrrrrrrsssssdo...wW..",
-      ".ohrsssssrRrrsssssssdo....wW..",
-      ".ohss.sssssssss.ssdo......wW..",
-      "......oBBBo....oBBBo.....wW...",
-      "......oBBBo....oBBBo.....wW...",
-      "......ooooo....ooooo.....wW...",
-      ".........................wW...",
-      ".........................wW...",
-      ".........................wW..."
-    ] },
+  'tile-web': { w: 12, h: 12, pal: jewelPalette,
+    rows: ["w....w.....w",".w..bwb...w.","..wwwdwwww..","..w.wdw..w..",".b.w.w.ww.b.","wwwdwwwwwwww",".b.w.w.ww.b.","..w.wdw..w..","..wwwdwwww..",".w..bwb...w.","w....w.....w",".....w......"] },
+  'tile-sting': { w: 12, h: 12, pal: { ...jewelPalette, g:'#53c65f' },
+    rows: ["..gggggg....",".glgglggg...","glggxgxggg..","glggggggpg..",".ggpxpppx...","...g..r.....","...gg..r..g.","....gg....lg",".gggggggggpg","gllgppppppg.",".pgggggggp..","..ppppppp..."] },
+  'tile-prism': { w: 12, h: 12, pal: jewelPalette,
+    rows: [".....ww.....","....wwwb....","...wwbbbk...","..wwbbbwkk..",".wwbbbbwkkk.","wwwwwwwwwwww",".bbbkbbkkkv.","..bbkbkkvv..","...bkkkvv...","....bkvv....",".....vv.....","............"] },
+  'tile-scale': { w: 12, h: 12, pal: jewelPalette,
+    rows: [".....yy.....","..yyyyyyyy..","yg...gg...gy",".g...gg...g.","g.g..gg..g.g","g.g..gg..g.g","yyyy.gg.yyyy",".gg..gg..gg.",".....gg.....","....gyyg....","...gggggg...","..yyyyyyyy.."] },
+  'tile-plague': { w: 12, h: 12, pal: { ...jewelPalette, g:'#53c65f' },
+    rows: ["..g..gl..g..","...gggggg...","..glggglgg..",".gggppggggg.","gggppppppglg",".ggprgprpgg.",".ggppppppgg.","glggpgpgpggg",".ggggggglgg.","..gggggggg..","...g.gl.g...","..g..g...g.."] },
+  'tile-berserk': { w: 12, h: 12, pal: jewelPalette,
+    rows: ["....rggr....",".r..ryyr..r.",".gr.ryyr.rg.",".gyyyyyyyyg.","..gggggggg..","...ryrryr...","..rwwrrwwr..","..rryyyyrr..","..grggggrg..","..g.grrg.g..","....grrg....",".....gg....."] },
+  'tile-spikes': { w: 12, h: 12, pal: jewelPalette,
+    rows: [".....w......","..w..wb..w..","..wb.wwb.wb.","w.wb.wddwwb.","wwbdwwddwbb.",".wbdddddddw.",".ddbbbbbbdbw","..bxxxxxxbb.",".bbdddddddb.",".dbbbbbbbbd.","..bxxxxxxb..","............"] },
 
   torch: { w: 12, h: 18,
     pal: { o:'#120c10', f:'#ff7a1a', F:'#ffb347', c:'#ffe9a0', m:'#6e6a78', M:'#a7a2b4',
@@ -640,10 +191,6 @@ function pxBuildSymbol(id, def) {
 function registerSprites() {
   const defs = document.getElementById('sp-defs');
   for (const id in PX_ART) defs.insertAdjacentHTML('beforeend', pxBuildSymbol('sp-' + id, PX_ART[id]));
-  document.querySelectorAll('[data-sprite]').forEach(svg => {
-    const def = PX_ART[svg.dataset.sprite];
-    if (def) svg.setAttribute('viewBox', '0 0 ' + def.w + ' ' + def.h);
-  });
 }
 
 /* Руны вокруг каменной рамы */
@@ -1342,6 +889,7 @@ function previewTipHtml() {
     if (!top) { other.push(`⬜ столбец ${col + 1}: пусто`); continue; }
     const boost = tileForecast.boost, pen = tileForecast.penalty;
     const eff = tileForecast.effective;
+    if (tileForecast.rune) other.push('◆ Руна +' + tileForecast.rune + ' к силе «' + top.name + '»');
     // Плитка может не сработать, если враг погибнет от предыдущих столбцов (реальный порядок боя)
     const execChance = typeof tileForecast.executedChance === 'number' ? tileForecast.executedChance : 1;
     const execNote = execChance < 1 - 1e-9
@@ -1377,7 +925,7 @@ function previewTipHtml() {
         if (h.capped) healLine += `; лимит HP ${formatForecastNumber(h.hpAfter)}/${formatForecastNumber(forecast.totals.playerMaxHp)}`;
         heal.push(healLine);
       }
-      if (tileForecast.selfDamage) other.push(`${top.icon} ${top.name}: −${formatForecastNumber(tileForecast.selfDamage)} HP вам`);
+      if (tileForecast.selfDamage) other.push(`${top.icon} ${top.name}: −${formatForecastNumber(tileForecast.selfDamage)} HP тебе`);
       if (tileForecast.poison) other.push(`🐍 Жало: яд 2/ход на 2 хода`);
     } else if (top.type === 'heal' || top.type === 'cleanse') {
       const h = tileForecast.heal;
@@ -1419,7 +967,7 @@ function previewTipHtml() {
     } else if (top.type === 'boost') {
       other.push(`${top.icon} ${top.name}: в верхнем ряду не работает (↑+ действует под верхней плиткой)`);
     } else if (top.type === 'amplify') {
-      other.push(`${top.icon} ${top.name}: в верхнем ряду бесполезна (усиливает ↑+ под верхней плиткой)`);
+      other.push(`${top.icon} ${top.name}: перемести под цепочку ↑+`);
     } else if (top.type === 'curse') {
       other.push(`${top.icon} ${top.name}: бесполезна в верхнем ряду`);
     }
@@ -1487,9 +1035,9 @@ function previewTipHtml() {
     const tickChance = pTick.chance ?? 1;
     attack.push(`Яд игрока: −${formatForecastNumber(pTick.hpLoss)} HP${tickChance < 1 - 1e-9 ? ` (шанс ${formatChance(tickChance)})` : ''}${pTick.turnsAfter > 0 ? `, останется ${pTick.turnsAfter} ${turnsWord(pTick.turnsAfter)}` : ', яд снимется'}.`);
   }
-  if (forecast.flags.mayDieBeforeAttack) attack.push('Атака врага — если он переживёт ход.');
-  if (ea.reflectMayKill) attack.push('Отражение может добить врага — статусы после атаки под вопросом.');
-  if (ea.reflectKills) attack.push('Отражение убьёт врага: регенерация, сглаз и статусы после атаки не сработают.');
+  if (forecast.flags.mayDieBeforeAttack) attack.push('Враг ответит, если выживет.');
+  if (ea.reflectMayKill) attack.push('Отражение может добить врага до конца хода.');
+  if (ea.reflectKills) attack.push('Отражение добьёт врага. Бой закончится сразу.');
   attack.push(`Итог: −${formatForecastNumber(forecast.totals.incomingLoss)} HP; HP за ход: ${formatForecastNumber(forecast.totals.playerHpStart)} → ${formatForecastNumber(forecast.totals.playerHpAfter)}.`);
 
   const st = forecast.statuses;
@@ -1530,7 +1078,7 @@ function previewTipHtml() {
   const readySkills = readySkillIds(state, meta);
   if (readySkills.length) {
     const names = readySkills.map(id => { const s = skillById(id); return s ? `${s.icon} ${s.name}` : id; });
-    other.push(`✨ Навыки (${names.join(', ')}) не входят в прогноз — примени их до завершения хода.`);
+    other.push(`✨ Навыки (${names.join(', ')}) не входят в прогноз. Примени их до залпа.`);
   }
 
   let html = '';
@@ -1600,7 +1148,9 @@ function placeTooltip(tip, el) {
 function tileModInner(tile, row, col) {
   if (row !== 0) return '';
   const { state, meta } = renderContext;
-  const boost = gridBoost(state.grid, col) + (compassDeltas(state.grid, meta)[col] || 0);
+  const rune = runePlan(state);
+  const runePower = rune.col === col ? rune.power : 0;
+  const boost = gridBoost(state.grid, col) + (compassDeltas(state.grid, meta)[col] || 0) + runePower;
   const pen = gridCurse(state.grid, col, meta);
   // Собственная сила плитки: «Эхо» (+2 за соседей), «Берсерк» (×2 при HP не больше половины)
   const base = tileBasePower(state.grid, col, tile, state.playerHp, state.playerMaxHp);
@@ -1608,23 +1158,33 @@ function tileModInner(tile, row, col) {
   const eff = effectivePower(base, boost, pen);
   const parts = [];
   if (base !== tile.power) parts.push('сила ' + base);
-  if (boost) parts.push('+' + boost + '↑');
+  if (boost > runePower) parts.push('+' + (boost - runePower) + '↑');
+  if (runePower) parts.push('+' + runePower + '◆');
   if (pen) parts.push('−' + pen + '💀');
   return parts.join(' ') + ' = ' + eff;
 }
-/* Описание плитки с подстановкой модов рядом с базовым числом: «Наносит 3 (+2↑ = 5) урона…» */
+// Сила конкретной копии. Старый снимок может содержать устаревший текст.
+export function tileSummary(tile) {
+  const desc = tileDef(tile.id)?.desc ?? tile.desc;
+  return desc.replaceAll('{power}', tile.power).replaceAll('{boost}', tile.boost)
+    .replaceAll('{low}', tile.power + 1).replaceAll('{high}', tile.power + 7);
+}
 function tileDescText(tile, row, col) {
-  const inner = tileModInner(tile, row, col);
-  if (!inner) return tile.desc;
-  if (tile.power <= 0) return `(${inner}). ${tile.desc}`;
-  const re = new RegExp('(^|[^0-9])' + tile.power + '(?=[^0-9]|$)');
-  if (re.test(tile.desc)) return tile.desc.replace(re, (m, p1) => `${p1}${tile.power} (${inner})`);
-  return `Сила: ${tile.power} (${inner}). ${tile.desc}`;
+  const text = [tileSummary(tile)];
+  if (tile.type === 'attack' || tile.type === 'vampire') {
+    const crit = critChancePercent(renderContext.meta.itemLv?.crit || 0);
+    text.push('Шанс крита ' + crit + '%' + (tile.id === 'fire' ? '.' : ' (×2).'));
+  }
+  if (!['boost','curse','amplify','stun'].includes(tile.type)) {
+    const inner = tileModInner(tile, row, col);
+    if (inner) text.push((tile.id === 'chaos' ? 'Поправка к броску' : 'Сила') + ' ' + tile.power + ' (' + inner + ').');
+  }
+  return text.join(' ');
 }
 function tileTipHtml(tile, row, col) {
   return `<div class="tt-name">${tile.icon} ${tile.name}</div><div class="tt-desc">${svgify(tileDescText(tile, row, col))}</div>`;
 }
-const TILE_TIP_DELAY = 1100;
+const TILE_TIP_DELAY = 470;
 let tileTipTimer = null;
 function cancelTileTipTimer() {
   if (tileTipTimer !== null) {
@@ -1662,7 +1222,7 @@ function showInvTip(el, it) {
   if (it.duration) meta.push(`⏳ ${it.duration}`);
   if (it.count > 1) meta.push(`×${it.count}`);
   tip.innerHTML = `<div class="tt-name">${svgify(it.name)}</div>` +
-    `<div class="tt-desc">${svgify(it.effect || '')}</div>` +
+    `<div class="tt-desc">${svgify((it.effect || '').replace(' (до конца забега)', ''))}</div>` +
     (meta.length ? `<div class="tt-meta">${svgify(meta.join(' · '))}</div>` : '');
   tip.dataset.for = it.name;
   tip.classList.remove('hidden');
@@ -1708,6 +1268,8 @@ function render() {
   hideTileTip();
   board.innerHTML = '';
   // Режим выбора цели навыка (Обмен — две плитки, Прицел — боевая плитка верхнего ряда)
+  const rune = runePlan(state);
+  const pin = pinnedColumn(state);
   const targeting = state.skillTarget || null;
   const targetSkill = targeting ? skillById(targeting.id) : null;
   state.grid.forEach((tile, i) => {
@@ -1716,6 +1278,9 @@ function render() {
     const el = document.createElement('div');
     el.className = 'tile';
     if (row === 0 && tile) el.classList.add('top-row');
+    if (i === pin) el.classList.add('pinned');
+    if (i === rune.col) el.classList.add('attuned');
+    if (!state.tutorial?.resolved && i === state.tutorial?.hint?.from) el.classList.add('teach-move');
     if (tile) el.classList.add(`rarity-${tile.rarity || 'common'}`);
     if (tile && tile.id === 'curse') el.classList.add('tile-curse');
     if (targeting && i === view.swapSel) el.classList.add('swap-sel');
@@ -1734,7 +1299,7 @@ function render() {
         el.classList.add('skill-target');
       }
 
-      const boost = row === 0 ? gridBoost(state.grid, col) + (compass[col] || 0) : 0;
+      const boost = row === 0 ? gridBoost(state.grid, col) + (compass[col] || 0) + (i === rune.col ? rune.bonus : 0) : 0;
       const boostInfo = row === 0 ? gridBoostInfo(state.grid, col) : null;
       const pen = row === 0 ? gridCurse(state.grid, col, meta) : 0;
       // Сила с правилами самой плитки («Эхо» — соседи, «Берсерк» — половина HP), затем ↑+ и проклятие.
@@ -1759,11 +1324,17 @@ function render() {
       const pxArt = tileHasPxArt(tile.id);
       const face = spr
         ? `<span class="tile-art" style="${spr}"></span>`
-        : `<span class="tile-art tile-face-fallback"></span>${tileGlyphHtml(tile.id, tile)}` +
+        : `<span class="tile-art tile-face-fallback" data-name="${tile.name}"></span>${tileGlyphHtml(tile.id, tile)}` +
           (pxArt ? '' : `<span class="tile-label">${tile.name}</span>`);
       const powerHtml = (tile.type !== 'boost' && tile.type !== 'curse' && tile.type !== 'reflect' && tile.type !== 'stun' && tile.type !== 'amplify')
         ? `<div class="power p-${tile.type}">${powerTxt}</div>` : '';
       el.innerHTML = `${face}${powerHtml}${boostHtml}`;
+      if (row === 0) el.oncontextmenu = ev => {
+        if (modalOpen()) return;
+        ev.preventDefault();
+        hideTileTip();
+        renderContext.togglePin(i);
+      };
       el.tabIndex = 0;
       el.setAttribute('role', 'button');
       el.setAttribute('aria-label', `${tile.name}: ${tileDescText(tile, row, col)}`);
@@ -1787,7 +1358,10 @@ function render() {
       });
       el.addEventListener('blur', hideTileTip);
       el.addEventListener('keydown', ev => {
-        if (ev.key === 'Enter' || ev.key === ' ') {
+        if (ev.code === 'KeyF' && row === 0 && !modalOpen()) {
+          ev.preventDefault();
+          renderContext.togglePin(i);
+        } else if (ev.key === 'Enter' || ev.key === ' ') {
           ev.preventDefault();
           ev.stopPropagation();
           if (!modalOpen()) el.click();
@@ -1862,24 +1436,12 @@ function enemyTipHtml() {
   const e = state.enemy;
   const lines = [
     `❤️ HP: ${state.enemyHp}/${state.enemyMaxHp}`,
-    `⚔️ Атака: ${state.enemyAtk} (растёт каждый ход)`,
-    `🪙 Награда за победу: ${enemyRewardWithProgress(state.enemy.reward, run.wins)} золота`,
+    `⚔️ Атака в этом ходу — ${state.enemyAtk}`,
+    `🪙 Награда без бонусов — ${enemyRewardWithProgress(state.enemy.reward, run.wins)} золота`,
   ];
-  const traits = {
-    regen: '🧟 Регенерация: +2 HP каждый ход',
-    drain: '🦇 Вампиризм: лечится на 2 HP при каждом ударе',
-    armor: `🗿 Броня: каждый ваш удар слабее на ${e.armor}`,
-    rage: '🐉 Ярость: каждый 3-й ход бьёт дважды',
-    hex: '🧙 Сглаз: каждый 4-й ход −2 сдвига на следующий ход',
-    phase: '👻 Уклонение: 30% шанс уклониться от удара',
-    venom: '🕷️ Отравляет при ударе: яд 2/ход на 2 хода',
-    warden: `🛡 Щит: в конце хода +${WARDEN_SHIELD_GAIN} (до ${WARDEN_SHIELD_CAP}); щит поглощает урон до HP, оглушение останавливает рост`,
-    robber: `💰 Грабёж: при удачном ударе крадёт ${ROBBER_STEAL} золота, за победу даёт +${ROBBER_LOOT_BONUS} золота`,
-    hunter: `🏹 Охота: если за ход потрачено ${HUNTER_MOVE_THRESHOLD}+ сдвигов, атака +${HUNTER_ATTACK_BONUS}`,
-  };
   if ((state.enemyShield || 0) > 0) lines.push(`🛡 Щит: ${state.enemyShield} (поглощает урон до HP)`);
-  if (e.trait) lines.push(traits[e.trait] || e.traitDesc);
-  else lines.push('😕 Особых способностей нет');
+  if (e.trait) lines.push(e.traitDesc || ENEMIES.find(t => t.trait === e.trait)?.traitDesc || '');
+  else lines.push('Без особых способностей');
   return lines.join('<br>');
 }
 
@@ -1888,12 +1450,12 @@ function enemyTipHtml() {
 function skillTipHtml(skill, st) {
   if (!skill || !st || !st.owned) {
     return '<div class="tt-name">Свободный слот</div>' +
-      '<div class="tt-desc">Навыки продаются в лавке (раздел «Активный навык»).</div>';
+      '<div class="tt-desc">Купи навык в лавке.</div>';
   }
   const status = st.status === 'targeting'
-    ? 'Сейчас: выбери цель на поле · Esc — отмена'
+    ? 'Выбери цель · Esc — отмена'
     : st.status === 'ready'
-      ? 'Готов к применению'
+      ? 'Готов'
       : st.status === 'cooldown'
         ? skillBlockedText(st)
         : st.status === 'disabled' ? skillBlockedText(st) : '';
@@ -2031,33 +1593,80 @@ function updateHpBar(fillId, textId, hp, maxHp, side) {
   if (textEl) textEl.textContent = `${hp}/${maxHp}`;
 }
 
+// Один и тот же PNG используется в бою и в бестиарии.
+const portraits = new Map(ENEMIES.map(({ id }) => [id, 'img/' + id + '_pixel.png']));
+
 function updateEnemyPortrait(enemy) {
   const portrait = document.getElementById('enemyPortrait');
   if (!portrait || !enemy) return;
   if (portrait.dataset.enemyId === enemy.id) return;
 
   portrait.dataset.enemyId = enemy.id;
-  const pixelArt = PX_ART[enemy.id];
-  // Спрайты бестиария нарисованы уже смотрящими ВЛЕВО (на героя),
-  // поэтому CSS-зеркалирование больше не нужно; сбрасываем на всякий случай.
-  const spriteWrap = portrait.parentElement;
-  if (spriteWrap && spriteWrap.classList) spriteWrap.classList.remove('flip');
-  if (pixelArt) {
-    portrait.dataset.spriteKind = 'pixel';
-    portrait.innerHTML = `<svg class="fighter-sprite" viewBox="0 0 ${pixelArt.w} ${pixelArt.h}" shape-rendering="crispEdges" aria-hidden="true"><use href="#sp-${enemy.id}"/></svg>`;
-  } else {
-    // Не оставляем каждому противнику одну и ту же модель гоблина: для семейств,
-    // у которых пока нет индивидуального пиксельного спрайта, показываем их иконку.
+  const fallback = () => {
+    if (portrait.dataset.enemyId !== enemy.id) return;
     portrait.dataset.spriteKind = 'emoji';
     portrait.textContent = enemy.icon || '👾';
+  };
+  const src = portraits.get(enemy.id);
+  if (src) {
+    portrait.dataset.spriteKind = 'pixel';
+    portrait.innerHTML = `<img class="fighter-sprite" src="${src}" alt="">`;
+    portrait.firstElementChild?.addEventListener('error', fallback, { once: true });
+  } else fallback();
+  enemyEntranceAnim();
+}
+
+let lastRuneBox, lastRuneHtml;
+function renderTactics(state, forecast) {
+  const box = document.getElementById('runeChoices');
+  if (!box) return;
+  const pin = pinnedColumn(state);
+  const pinInfo = document.getElementById('pinInfo');
+  pinInfo.textContent = pin >= 0
+    ? '«' + state.pin.name + '» останется вверху. Оставь ' + PIN_RESERVE + ' сдвигов.'
+    : state.movesLeft < PIN_RESERVE ? 'Нужно хотя бы ' + PIN_RESERVE + ' сдвигов.'
+    : 'Правый клик закрепит верхнюю плитку на следующий ход. Оставь ' + PIN_RESERVE + ' сдвигов.';
+  pinInfo.classList.toggle('kept', pin >= 0);
+  const chance = forecast.totals.killChance;
+  const finish = document.getElementById('finisher');
+  finish.textContent = state.busy ? 'Идёт залп…' : chance > 0
+    ? 'Шанс добить врага ≈ ' + (chance < 0.01 ? '<1' : chance > .99 && chance < 1 ? '>99' : Math.round(chance * 100)) + '%'
+    : state.enemyShield ? 'Урон по HP врага ≈ ' + formatForecastNumber(forecast.totals.hpDamage.expected)
+    : forecast.totals.gold ? 'Добыча ≈ ' + formatForecastNumber(forecast.totals.gold) + ' золота'
+    : 'После хода ≈ ' + formatForecastNumber(forecast.totals.playerHpAfter) + ' HP';
+  finish.classList.toggle('lethal', chance > 0);
+  const plan = runePlan(state);
+  const tip = document.getElementById('runeTip');
+  if (tip) tip.textContent = !plan.id ? 'Выбери одну' :
+    plan.col < 0 ? 'Нет сочетания' : state.grid[plan.col].name + ' · столбец ' + (plan.col + 1);
+  const disabled = state.phase !== 'battle' || state.busy || state.skillTarget || state.gameOver;
+  const html = RUNES.map(({id}) => {
+    const r = runePlan(state, id);
+    const ready = r.col >= 0;
+    const active = id === state.rune;
+    const progress = r.level < 3 ? r.xp + '/' + RUNE_STEPS[r.level] : 'MAX';
+    const detail = '+' + r.power + ' ' + r.effect + '. ' +
+      (ready ? 'Цель — «' + state.grid[r.col].name + '». ' : '') +
+      (r.level < 3 ? 'До уровня осталось срабатываний — ' + (RUNE_STEPS[r.level] - r.xp) + '. Награда за уровень — ' + RUNE_LEVEL_GOLD + ' золота.' : 'Высший уровень.');
+    return `<button type="button" class="rune-choice ${id} ${ready ? 'ready' : ''}" data-rune="${id}"
+      aria-pressed="${active}" title="${detail}" ${disabled ? 'disabled' : ''}>
+      ${ico(r.icon)}<span><strong>${r.name} <b>+${r.power} ${id === 'guard' ? 'к силе' : 'к урону'}</b><small>${progress}</small></strong>
+      <span>${r.hint}</span></span></button>`;
+  }).join('');
+  if (html !== lastRuneHtml || lastRuneBox !== box) {
+    lastRuneHtml = html;
+    lastRuneBox = box;
+    box.innerHTML = html;
+    for (const btn of box.querySelectorAll('button')) btn.onclick = () => renderContext.selectRune(btn.dataset.rune);
   }
-  enemyEntranceAnim(); // GSAP: новый враг эффектно входит на арену
 }
 
 function updateUI() {
   const { state, meta, run } = renderContext;
   const forecast = forecastTurn(state, meta);
   renderSkills();
+  renderTactics(state, forecast);
+  renderRobe();
   updateHpBar('playerHp', 'playerHpText', state.playerHp, state.playerMaxHp, 'player');
   updateHpBar('enemyHp', 'enemyHpText', state.enemyHp, state.enemyMaxHp, 'enemy');
   const frosted = state.enemyFrost.turns > 0;
@@ -2087,7 +1696,7 @@ function updateUI() {
 
   const blockTag = document.getElementById('blockTag');
   if (state.block > 0) {
-    blockTag.innerHTML = `${ico('shield')} Блок: ${state.block} <em>(сохраняется)</em>`;
+    blockTag.innerHTML = `${ico('shield')} Блок ${state.block}`;
     blockTag.classList.remove('hidden');
   } else {
     blockTag.classList.add('hidden');
@@ -2095,7 +1704,7 @@ function updateUI() {
 
   const poisonTag = document.getElementById('poisonTag');
   if (state.enemyPoison.turns > 0) {
-    poisonTag.innerHTML = `${ico('skull')} Яд: ${state.enemyPoison.dmg} урона × ${state.enemyPoison.turns} ${turnsWord(state.enemyPoison.turns)}`;
+    poisonTag.innerHTML = `${ico('skull')} Яд −${state.enemyPoison.dmg} · ${state.enemyPoison.turns} х.`;
     poisonTag.classList.remove('hidden');
   } else {
     poisonTag.classList.add('hidden');
@@ -2103,7 +1712,7 @@ function updateUI() {
 
   const frostTag = document.getElementById('frostTag');
   if (frosted) {
-    frostTag.innerHTML = `${ico('snow')} Обморожение: −${state.enemyFrost.amt} к атаке × ${state.enemyFrost.turns} ${turnsWord(state.enemyFrost.turns)}`;
+    frostTag.innerHTML = `${ico('snow')} Атака −${state.enemyFrost.amt} · ${state.enemyFrost.turns} х.`;
     frostTag.classList.remove('hidden');
   } else {
     frostTag.classList.add('hidden');
@@ -2111,7 +1720,7 @@ function updateUI() {
 
   const stunTag = document.getElementById('stunTag');
   if (state.enemyStun) {
-    stunTag.innerHTML = `${ico('web')} Оглушён: пропустит атаку`;
+    stunTag.innerHTML = `${ico('web')} Оглушён`;
     stunTag.classList.remove('hidden');
   } else {
     stunTag.classList.add('hidden');
@@ -2127,7 +1736,7 @@ function updateUI() {
 
   const pPoisonTag = document.getElementById('playerPoisonTag');
   if (state.playerPoison.turns > 0) {
-    pPoisonTag.innerHTML = `${ico('skull')} Отравлен: −${state.playerPoison.dmg}/ход × ${state.playerPoison.turns} ${turnsWord(state.playerPoison.turns)}`;
+    pPoisonTag.innerHTML = `${ico('skull')} Яд −${state.playerPoison.dmg} · ${state.playerPoison.turns} х.`;
     pPoisonTag.classList.remove('hidden');
   } else {
     pPoisonTag.classList.add('hidden');
@@ -2147,6 +1756,8 @@ function updateUI() {
   endBtn.classList.toggle('pulse', inBattle && state.movesLeft === 0 && !state.busy && !state.gameOver);
 
   // Индикатор акта рядом с номером боя
+  const app = document.getElementById('app');
+  if (app) app.dataset.arena = state.enemy.boss ? 'boss' : state.enemy.elite ? 'elite' : 'battle';
   const actText = document.getElementById('actText');
   if (actText && run.map) actText.textContent = run.map.act;
 }
@@ -2166,7 +1777,8 @@ function renderShop() {
     const lv = offer.lv || 1;
     const base = offer.costs ? offer.costs[Math.min(lv - 1, offer.costs.length - 1)] : offer.cost;
     const cost = shopPrice(base, act);
-    const desc = offer.lvText ? offer.lvText(lv) : offer.desc;
+    const desc = (offer.lvText ? offer.lvText(lv) : offer.desc)
+      .replace(' (до конца забега)', '');
     const group = goodGroup(offer);
     const grp = groupInfo(group);
     const duration = inventoryDuration(offer, lv);
@@ -2174,7 +1786,7 @@ function renderShop() {
     const badges = [`<span class="offer-group">${grp.icon} ${grp.name}</span>`];
     if (group === 'upgrade') badges.push(`<span class="lv">ур. ${lv}${offer.maxLv ? `/${offer.maxLv}` : ''}</span>`);
     else if (group === 'skill' && offer.costs) badges.push(`<span class="lv">ур. ${lv}${offer.maxLv ? `/${offer.maxLv}` : ''}</span>`);
-    else if (offer.rare) badges.push(`<span class="lv">${ico('star')} редкий предмет</span>`);
+    else if (offer.rare) badges.push(`<span class="lv">${ico('star')} редкий</span>`);
     // Навык при полной панели (4 слота) не продаётся: кнопка заблокирована с подсказкой причины
     let blockedReason = '';
     if (group === 'skill') {
@@ -2184,20 +1796,20 @@ function renderShop() {
     const btn = document.createElement('button');
     btn.className = 'offer' + (offer.rare ? ' rare' : '') + ` offer-${group}`;
     btn.innerHTML = `<span class="offer-head"><b>${svgify(offer.name)}</b>${badges.join('')}</span>` +
-      `<span class="offer-desc">${desc}</span>` +
+      `<span class="offer-desc">${svgify(desc)}</span>` +
       `<span class="offer-foot"><span class="offer-dur">⏳ ${svgify(duration)}</span><span class="cost">${ico('coin')} ${cost}</span></span>`;
     btn.disabled = meta.gold < cost || !!blockedReason;
     if (blockedReason) btn.title = blockedReason;
     btn.onclick = () => renderContext.onPurchase(offer, idx, lv, cost);
     box.appendChild(btn);
   });
-  if (!state.shopOffers.length) box.innerHTML = '<div class="inv-empty">Прилавок пуст — обнови предложения или иди дальше ▶</div>';
+  if (!state.shopOffers.length) box.innerHTML = '<div class="inv-empty">Прилавок пуст. Обнови его или иди дальше.</div>';
   document.getElementById('shopGold').textContent = meta.gold;
   document.getElementById('goldText').textContent = meta.gold;
   const stats = document.getElementById('shopStats');
   if (stats) {
     const depthPct = Math.round((depthMarkup(act) - 1) * 100);
-    stats.innerHTML = `<span>Убито в кампании: <b>${meta.wins}</b></span><span>Рекорд (лучший забег): <b>${meta.best || 0}</b></span><span>Трофеев в колоду: <b>${run.draftsTaken || 0}</b></span>` +
+    stats.innerHTML = `<span>Победы: <b>${meta.wins}</b></span><span>Рекорд: <b>${meta.best || 0}</b></span><span>Трофеи: <b>${run.draftsTaken || 0}</b></span>` +
       (depthPct > 0
         ? `<span class="depth-note" title="Чем глубже акт, тем дороже товары и услуги">Наценка глубины: <b>+${depthPct}%</b></span>`
         : '');
@@ -2209,14 +1821,14 @@ function renderShop() {
   if (rerollBtn) {
     const free = meta.freeRerolls || 0;
     rerollBtn.innerHTML = free > 0
-      ? `🗺 Обновить прилавок · бесплатно (карт: ${free})`
+      ? `🗺 Обновить бесплатно · карт ${free}`
       : `🔄 Обновить прилавок · ${ico('coin')} ${rerollCost}`;
     rerollBtn.disabled = free > 0 ? false : meta.gold < rerollCost;
   }
   const smithCost = smithPrice(run.smithUsed || 0, act);
   const smithBtn = document.getElementById('shopSmithBtn');
   if (smithBtn) {
-    smithBtn.innerHTML = `🔨 Кузнец: +1 сила плитке · ${ico('coin')} ${smithCost}`;
+    smithBtn.innerHTML = `🔨 Кузнец · +1 к силе · ${ico('coin')} ${smithCost}`;
     smithBtn.disabled = meta.gold < smithCost;
   }
 }
@@ -2236,23 +1848,12 @@ function invSlotIcon(it) {
   return `<span class="inv-em">${grp ? grp.icon : '🎒'}</span>`;
 }
 
-/* Обещание первого трофея в пустом рюкзаке первого боя (P0.3): строка собирается из
-   ДЕЙСТВУЮЩИХ гарантий драфта (draftPromiseFor) — без RNG и без генерации предложений.
-   В последующих боях и вне боя обещания нет. */
 function firstTrophyPromise() {
   const { state, run } = renderContext;
   if (!state || !run || state.phase !== 'battle' || state.gameOver) return null;
   if (run.wins !== 0) return null; // только первый бой забега
   if (!Array.isArray(run.deck) || run.deck.length !== 15) return null;
-  const act = (run.map && run.map.act) || 1;
-  const promise = draftPromiseFor({ deckIds: run.deck, source: 'battle', act, wins: run.wins + 1 });
-  const parts = ['За победу — трофей: 3 плитки на выбор'];
-  if (promise.minRarity) {
-    const r = RARITIES[promise.minRarity];
-    parts.push(`минимум одна ${r ? r.name.toLowerCase() : promise.minRarity}`);
-  }
-  if (promise.echo) parts.push('плюс «Эхо» в первом трофее');
-  return parts.join(', ') + '.';
+  return 'За победу — 3 плитки на выбор.';
 }
 
 let invPromiseShown = '';
@@ -2349,10 +1950,10 @@ function renderResult(mode = 'run') {
   setText('resultDamageTaken', run.damageTaken);
   setText('resultGold', run.goldEarned);
   setText('resultItems', run.itemsBought);
-  setText('resultRecord', `Лучший забег (рекорд): ${meta.best || 0} врагов за 3 жизни`);
+  setText('resultRecord', `Рекорд за 3 жизни — ${meta.best || 0}`);
   setText('resultLives', campaignOver
-    ? 'Жизни закончились — game over: всё с начала. Новая кампания вернёт 3 жизни.'
-    : `Потеряна жизнь: осталось ${campaign.lives} из ${campaign.maxLives}. Бой с ${state && state.enemy ? state.enemy.name : 'врагом'} начнётся заново — предметы и колода при тебе, со счёта снято 30% золота.`);
+    ? 'Жизни закончились. В новой кампании снова будет 3 жизни.'
+    : `Жизни — ${campaign.lives} из ${campaign.maxLives}. Бой начнётся заново. Потеряно 30% золота.`);
   // Фактические остатки (P1.3): HP и щит врага, причина поражения уже в resultReason.
   const enemyNow = state && state.enemy ? state.enemy : null;
   const enemyHp = state ? Math.max(0, state.enemyHp || 0) : 0;
@@ -2367,10 +1968,10 @@ function renderResult(mode = 'run') {
   setText('resultEnemy', enemyBits.join(' · '));
   // Сохранность колоды показываем ТОЛЬКО когда повтор доступен (жизни ещё есть)
   setText('resultDeck', !campaignOver
-    ? `Колода сохранена: ${(run.deck || []).length} плиток, заточки и предметы при тебе — бой начнётся с ними.`
+    ? `Колода сохранена. Все ${(run.deck || []).length} плиток, заточки и вещи остаются.`
     : '');
   // «Летопись» (P2.2): одна ещё не выполненная цель (приоритет — доступной по колоде),
-  // после трёх отметок — памятная рамка рекорда. Только текст/классы: ни RNG, ни сил, ни золота.
+  // после трёх отметок — золотая рамка итогов. Только текст/классы: ни RNG, ни сил, ни золота.
   const lore = renderContext.lore;
   const goal = loreNextGoal(lore, run.deck || []);
   setText('resultGoal', goal ? goal.goal : '');
@@ -2386,7 +1987,7 @@ function renderResult(mode = 'run') {
   if (app) app.inert = true;
   const btn = document.getElementById('resultRestart');
   if (btn) {
-    btn.innerHTML = `${ico('restart')} ${campaignOver ? 'Новая кампания' : 'Продолжить — бой заново'}`;
+    btn.innerHTML = `${ico('restart')} ${campaignOver ? 'Новая кампания' : 'Повторить бой'}`;
     btn.focus({ preventScroll: true });
   }
 }
@@ -2402,7 +2003,7 @@ function hideResult() {
    hpRewardBonus (floor(HP / HP_PER_REWARD_GOLD)). Текст ставится один раз при загрузке. */
 const goldChip = document.getElementById('goldChip');
 if (goldChip) {
-  goldChip.title = `Золото. За победу: +1 🪙 за каждые ${HP_PER_REWARD_GOLD} оставшихся HP (полные десятки)`;
+  goldChip.title = `Золото. За победу: +1 🪙 за каждые ${HP_PER_REWARD_GOLD} оставшихся HP`;
 }
 
 const soundBtn = document.getElementById('soundBtn');
@@ -2441,7 +2042,7 @@ function tileMini(id, context, extraClass = '', options = {}) {
   const power = `<b class="p-${t.type}">${tileStatText(t)}</b>`;
   const cls = ['tile-mini', extraClass, `rarity-${t.rarity}`, plus > 0 ? 'trained' : '', locked ? 'locked' : '']
     .filter(Boolean).join(' ');
-  const title = `${t.name} · ${rarity.name}: ${def.desc}${plus > 0 ? ` (заточено +${plus})` : ''}${locked ? ' — не точится' : ''}`;
+  const title = `${t.name} · ${rarity.name}: ${tileSummary(t)}${plus > 0 ? ` (заточено +${plus})` : ''}${locked ? ' — не точится' : ''}`;
   const idxAttr = Number.isInteger(options.idx) ? ` data-idx="${options.idx}"` : '';
   return `<button type="button" class="${cls}" data-id="${id}"${idxAttr} data-rarity="${t.rarity}"${plus > 0 ? ` data-plus="+${plus}"` : ''}${locked ? ' disabled' : ''} title="${title}">
     <span class="mini-face">${face}</span><span class="tile-mini-name">${t.name}</span><span class="tile-mini-power">${power}</span></button>`;
@@ -2501,7 +2102,7 @@ function renderMap() {
     const label = isBoss ? `Босс · Акт ${map.act}: ${t.hint}` : `${t.name}: ${t.hint}`;
     const bossTag = isBoss ? `<span class="node-label">Босс · Акт ${map.act}</span>` : '';
     const promiseTag = n.type === 'shop' && isAvail && swapPromise
-      ? `<span class="node-promise">${ico('swap')} ${swapPromise.name.replace(/^[^\p{L}]+/u, '')} · ${swapPromise.price} 🪙 · ` +
+      ? `<span class="node-promise">${ico('swap')} ${swapPromise.name.replace(/^[^\p{L}]+/u, '')} · ${swapPromise.price} ${ico('coin')} · ` +
         `${swapPromise.enough ? 'Хватает' : `не хватает ${swapPromise.missing}`}</span>`
       : '';
     // У босса — векторный силуэт короны (символ #ic-crown), а не эмодзи: читается на любом шрифте
@@ -2541,6 +2142,11 @@ function renderDraft() {
   if (!ov || !box || !state.draft) return;
   hideOtherOverlays('draftOverlay');
   const ctx = deckContext();
+  const loot = document.getElementById('lootInfo');
+  const discovery = state.draft.discovery ? ' • Бестиарий ' + renderContext.bestiary.defeated.length + '/' + ENEMIES.length : '';
+  if (loot) loot.textContent = state.draft.reward != null
+    ? 'Победа за ' + state.turn + ' ' + turnsWord(state.turn) + '   ·   +' + state.draft.reward + ' золота   ·   ' + state.playerHp + ' HP' + discovery
+    : '';
   const titles = {
     battle: '🎁 Трофей победителя',
     elite: '💎 Трофей элиты',
@@ -2549,8 +2155,8 @@ function renderDraft() {
   };
   document.getElementById('draftTitle').textContent = titles[state.draft.source] || '🎁 Трофей';
   document.getElementById('draftHint').textContent = state.draft.premium
-    ? 'Редкий выбор: эпические и легендарные плитки выпадают чаще. Замени одну плитку колоды.'
-    : 'Выбери плитку — и реши, кого она заменит в колоде.';
+    ? 'Выбери одну плитку. Шанс эпических и легендарных выше.'
+    : 'Выбери одну плитку взамен старой.';
   box.innerHTML = state.draft.offers.map((id, idx) => {
     const t = makeTile(id, ctx);
     const def = tileDef(id);
@@ -2558,15 +2164,15 @@ function renderDraft() {
     const copies = (run.deck || []).filter(x => x === id).length;
     // «Эхо»: пример с двумя боевыми соседями и фактический бонус из правил (P0.3).
     const echoNote = id === 'echo'
-      ? `<span class="draft-extra">Два бойца по бокам: меч · Эхо · меч → +${ECHO_BONUS_BY_NEIGHBOR * 2} к силе</span>`
+      ? `<span class="draft-extra">Пример — меч · Эхо · меч → +${ECHO_BONUS_BY_NEIGHBOR * 2} к силе</span>`
       : '';
     return `<button type="button" class="draft-card rarity-${t.rarity}" data-idx="${idx}" data-rarity="${t.rarity}">
-      <span class="draft-face">${tileGlyphHtml(id, def)}</span>
+      <span class="draft-face">${tileSpriteStyle(id) ? '<span class="tile-art" style="' + tileSpriteStyle(id) + '"></span>' : tileGlyphHtml(id, def)}</span>
       <span class="draft-name">${def.name}<span class="draft-rarity rarity-${t.rarity}">${rarity.name}</span></span>
       <span class="draft-stat p-${t.type}">${tileStatText(t)}</span>
-      <span class="draft-desc">${def.desc}</span>
+      <span class="draft-desc">${tileSummary(t)}</span>
       ${echoNote}
-      <span class="draft-copies">${copies ? `в колоде: ${copies} — станет ${copies + 1}` : 'в колоде пока нет'}</span>
+      <span class="draft-copies">${copies ? `В колоде уже есть ${copies}` : 'Новая для колоды'}</span>
     </button>`;
   }).join('');
   [...box.querySelectorAll('.draft-card')].forEach(el => {
@@ -2579,7 +2185,7 @@ function renderDraft() {
     const done = !!state.draft.rerolled;
     rerollBtn.innerHTML = done
       ? '🗺 Трофей уже обновлён'
-      : (free > 0 ? `🗺 Обновить трофей (карт: ${free})` : '🗺 Обновить трофей — нужна разведывательная карта');
+      : (free > 0 ? `🗺 Обновить трофей (карт: ${free})` : 'Для обновления нужна разведывательная карта');
     rerollBtn.disabled = done || free <= 0;
   }
   ov.classList.remove('hidden');
@@ -2597,23 +2203,43 @@ function renderPick() {
     replace: 'Кого заменить в колоде?',
     train: 'Какую плитку тренируем?',
     smith: 'Что заточит кузнец?',
+    evolve: 'Преображение у костра',
   };
   document.getElementById('pickTitle').textContent = headers[purpose] || 'Выбор плитки';
   const act = (run.map && run.map.act) || 1;
   let hint = '';
   if (purpose === 'replace' && state.draft && state.draft.picked) {
     const t = makeTile(state.draft.picked, deckContext());
-    hint = `Новая плитка: ${tileDef(state.draft.picked).icon} <b>${t.name}</b> — займёт место выбранной.`;
+    hint = `Какую плитку заменить на ${tileDef(state.draft.picked).icon} <b>«${t.name}»</b>?`;
   } else if (purpose === 'train') {
-    hint = 'Выбранная плитка получит <b>+1 к силе</b> до конца забега.' +
-      '<br><small>«Сеть» не тренируется — приглушена: ей +1 к силе ничего не даёт.</small>';
+    hint = 'Выбери плитку для усиления на <b>+1</b>.' +
+      '<br><small>Тёмные плитки усилить нельзя.</small>';
   } else if (purpose === 'smith') {
     const cost = smithPrice(run.smithUsed || 0, act);
-    hint = `Кузнец заточит плитку: <b>+1 к силе</b> до конца забега · цена <b>${cost}</b> 🪙 · у тебя <b>${meta.gold}</b> 🪙` +
-      '<br><small>Золото спишут при выборе. «Сеть» не точится — приглушена. Заточка действует на выбранную копию: вторая такая же плитка не меняется.</small>';
+    hint = `<b>+1 к силе</b> за <b>${cost}</b> 🪙 · У тебя <b>${meta.gold}</b> 🪙` +
+      '<br><small>Заточка только для выбранной копии. «Сеть» не точится.</small>';
   }
   document.getElementById('pickHint').innerHTML = svgify(hint);
   const ctx = deckContext();
+  box.classList.toggle('evolutions', purpose === 'evolve');
+  if (purpose === 'evolve') {
+    document.getElementById('pickHint').textContent = 'Выбери превращение. Заточка сохранится.';
+    box.innerHTML = run.deck.map((id, i) => {
+      const to = evolutionFor(run.deck, i);
+      if (!to) return '';
+      const up = deckUpsAt(run, i);
+      const tile = makeTile(to, { ...ctx, up });
+      const sprite = tileSpriteStyle(to);
+      const face = sprite ? '<span class="tile-art" style="' + sprite + '"></span>' : tileGlyphHtml(to, tile);
+      return `<button class="tile-mini evolve" type="button" data-idx="${i}">
+        <span class="mini-face">${face}</span>
+        <span><b>${tileDef(id).name}${up ? ' +' + up : ''} → ${tile.name} · ${tileStatText(tile)}</b>
+        <span>${tileSummary(tile)}</span></span></button>`;
+    }).join('');
+    bindTileMiniClicks(box, renderContext.onDeckTile);
+    ov.classList.remove('hidden');
+    return;
+  }
   const upgradeMode = purpose === 'smith' || purpose === 'train';
   // Каждая копия показывается отдельно со своей заточкой: кузнец/костёр точат выбранную копию,
   // вторая копия той же плитки не меняется (раньше точились все копии разом).
@@ -2636,9 +2262,15 @@ function renderCampfire() {
   const heal = campfireHeal(state.playerMaxHp);
   const actual = Math.min(heal, state.playerMaxHp - state.playerHp);
   document.getElementById('campfireHeal').innerHTML =
-    `🛌 <b>Отдых</b> — восстановить ${actual} HP<br><small>сон у огня лечит на ${Math.round(CAMPFIRE_HEAL_RATIO * 100)}% максимального HP</small>`;
+    `🛌 <b>Отдых</b> — восстановить ${actual} HP<br><small>До ${Math.round(CAMPFIRE_HEAL_RATIO * 100)}% от запаса здоровья</small>`;
+  const evolve = document.getElementById('campfireEvolve');
+  const deck = renderContext.run.deck;
+  const choices = deck.filter((_,i) => evolutionFor(deck,i)).length;
+  evolve.disabled = !choices;
+  evolve.innerHTML = '<b>◆ Преображение</b> — изменить плитку<br><small>' +
+    (choices ? 'Можно преобразить ' + choices + ' из 15 плиток. Заточка сохранится.' : 'Нет подходящих плиток') + '</small>';
   document.getElementById('campfireTrain').innerHTML =
-    `🔨 <b>Тренировка</b> — +1 к силе плитки<br><small>выбери плитку колоды — усиление до конца забега</small>`;
+    `🔨 <b>Тренировка</b> — +1 к силе плитки<br><small>До конца забега</small>`;
   ov.classList.remove('hidden');
 }
 
@@ -2657,9 +2289,35 @@ function lorePanelHtml() {
   }).join('');
   const done = loreCount(lore);
   const tail = loreComplete(lore)
-    ? '<div class="lore-note">Все три приёма открыты — на экране итогов вас ждёт памятная рамка рекорда.</div>'
-    : '<div class="lore-note">Отметки открываются только за реально исполненные приёмы: прогноз и отмена их не засчитывают.</div>';
+    ? '<div class="lore-note">Все три приёма выполнены. Теперь у окна итогов золотая рамка.</div>'
+    : '<div class="lore-note">Выполни три приёма, и у окна итогов появится золотая рамка.</div>';
   return rows + tail + `<div class="lore-count">Открыто: <b>${done}</b> из ${LORE_ORDER.length}</div>`;
+}
+
+function renderRobe() {
+  const hero = document.getElementById('heroSprite');
+  if (hero) hero.dataset.robe = renderContext.bestiary?.skin || 0;
+}
+
+function renderBestiary(panel, label) {
+  const { bestiary, robes, wearRobe } = renderContext;
+  const n = bestiary.defeated.length;
+  label.textContent = 'Побеждено видов врагов — ' + n + ' из ' + ENEMIES.length + ' · Облики остаются навсегда';
+  const skins = robes.map(({name, need}, i) =>
+    `<button type="button" data-skin="${i}" aria-pressed="${i === bestiary.skin}" ${need > n ? 'disabled' : ''}>${name}${need > n ? ' · ' + need : ''}</button>`).join('');
+  panel.innerHTML = '<div class="robes">' + skins + '</div><div class="bestiary">' +
+    ENEMIES.map(e => {
+      const known = bestiary.defeated.includes(e.id);
+      return `<div class="beast ${known ? 'known' : ''}" title="${known ? e.traitDesc || 'Обычная атака' : 'Победи, чтобы открыть'}">
+        <img src="${portraits.get(e.id)}" alt="">
+        ${known ? e.name : '???'}</div>`;
+    }).join('') + '</div>';
+  for (const b of panel.querySelectorAll('[data-skin]')) b.onclick = () => {
+    if (wearRobe(Number(b.dataset.skin))) {
+      renderRobe();
+      renderBestiary(panel, label);
+    }
+  };
 }
 
 function renderDeckView(tab = deckTab) {
@@ -2667,7 +2325,10 @@ function renderDeckView(tab = deckTab) {
   const ov = document.getElementById('deckOverlay');
   const box = document.getElementById('deckTiles');
   if (!ov || !box) return;
-  deckTab = tab === 'lore' ? 'lore' : 'deck';
+  deckTab = ['lore', 'bestiary'].includes(tab) ? tab : 'deck';
+  const bestiaryTab = document.getElementById('deckTabBestiary');
+  bestiaryTab.classList.toggle('active', deckTab === 'bestiary');
+  bestiaryTab.setAttribute('aria-selected', String(deckTab === 'bestiary'));
   // Меню кампании — решение с подтверждением, колода — справочник: одно окно не должно
   // прятаться под другим (иначе Escape закрывал «не то» окно).
   const camp = document.getElementById('campaignOverlay');
@@ -2693,6 +2354,13 @@ function renderDeckView(tab = deckTab) {
   }
   const loreBox = document.getElementById('lorePanel');
   const metaEl = document.getElementById('deckMeta');
+  if (deckTab === 'bestiary') {
+    box.classList.add('hidden');
+    loreBox.classList.remove('hidden');
+    renderBestiary(loreBox, metaEl);
+    ov.classList.remove('hidden');
+    return;
+  }
   if (deckTab === 'lore') {
     box.innerHTML = '';
     if (box.classList) box.classList.add('hidden');
@@ -2726,13 +2394,13 @@ function renderCampaignMenu(armed = false) {
   const c = campaign || { lives: 0, maxLives: 0 };
   const info = document.getElementById('campaignInfo');
   if (info) {
-    info.innerHTML = `Жизни: <b>${c.lives}</b> из <b>${c.maxLives}</b> · Рекорд (лучший забег): <b>${meta.best || 0}</b> · Убито в этой кампании: <b>${meta.wins || 0}</b>` +
+    info.innerHTML = `<span>Жизни <b>${c.lives}/${c.maxLives}</b></span><span>Победы <b>${meta.wins || 0}</b></span><span>Рекорд <b>${meta.best || 0}</b></span>` +
       (c.lives > 0 ? '' : ' · <b>жизни закончились</b>');
   }
   const btn = document.getElementById('campaignRestart');
   if (btn) {
     btn.innerHTML = armed
-      ? '⚠️ Точно? Нажми ещё раз — жизни и забег сбросятся'
+      ? 'Точно начать заново?'
       : `${ico('restart')} Новая кампания`;
     if (btn.classList) btn.classList.toggle('armed', !!armed);
   }

@@ -324,8 +324,7 @@ test('пустой рюкзак первого боя показывает об�
   const html = document.getElementById('invList').innerHTML;
   assert.match(html, /inv-promise/, 'строка обещания есть');
   assert.match(html, /3 плитки на выбор/, 'сказано, сколько плиток на выбор');
-  assert.match(html, /минимум одна редкая/i, 'действующая гарантия редкости');
-  assert.match(html, /Эхо/, 'и «Эхо» в первом трофее');
+  assert.doesNotMatch(html, /редкая|Эхо/i);
   assert.doesNotMatch(html, /line-clamp/, 'без обрезки');
 
   state.runStats.wins = 1; // второй бой забега

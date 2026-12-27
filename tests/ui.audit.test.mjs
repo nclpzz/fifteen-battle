@@ -53,15 +53,18 @@ test('у противников меняется портрет: не все б�
   assert.match(renderSrc, /portrait\.dataset\.enemyId === enemy\.id/);
   assert.match(renderSrc, /portrait\.textContent = enemy\.icon \|\| '👾'/);
   assert.match(css, /#enemyPortrait\[data-sprite-kind="emoji"\]/);
-  // Спрайты бестиария нарисованы уже смотрящими ВЛЕВО (на героя):
-  // CSS-зеркалирование выключено, класс flip принудительно снимается.
-  assert.match(renderSrc, /classList\.remove\('flip'\)/,
-    'портреты бестиария не зеркалятся: матрицы уже смотрят на героя');
-  // У КАЖДОГО врага из enemies.js есть собственный пиксельный портрет в PX_ART
+  state.init();
+  render.renderDeckView('bestiary');
+  const book = document.getElementById('lorePanel').innerHTML;
   for (const e of ENEMIES) {
-    assert.match(renderSrc, new RegExp('\\n\\s+' + e.id + ': \\{ w: \\d+, h: \\d+,'),
-      'нет пиксель-портрета у врага ' + e.id);
+    const src = 'img/' + e.id + '_pixel.png';
+    assert.ok(fs.existsSync(new URL('../' + src, import.meta.url)), src);
+    assert.ok(book.includes(src), e.id);
+    state.gameState.enemy = { ...e };
+    render.updateUI();
+    assert.ok(document.getElementById('enemyPortrait').innerHTML.includes(src), e.id);
   }
+  document.getElementById('deckOverlay').classList.add('hidden');
 });
 
 test('рама поля держит ширину сетки 4×4, а не строки счётчиков', () => {
@@ -149,8 +152,8 @@ test('плитка без спрайта: у snare/echo/chest/herb пиксел�
   assert.match(board.children[2].innerHTML, /sp-tile-herb/, 'травы — пиксель-иконка');
   assert.match(board.children[3].innerHTML, /sp-tile-chest/, 'сундук — пиксель-иконка');
   assert.doesNotMatch(board.children[3].innerHTML, /tile-label/, 'у плитки с пиксель-иконкой нет подписи сверху');
-  // у плиток без своей иконки остаётся эмодзи-заглушка с подписью
-  assert.match(board.children[4].innerHTML, /tile-emoji/, 'сеть остаётся эмодзи-заглушкой');
+  assert.match(board.children[4].innerHTML, /sp-tile-web/, 'сеть — локальная пиксель-иконка');
+  assert.doesNotMatch(board.children[4].innerHTML, /tile-emoji/);
   // символы PX_ART регистрируются в #sp-defs через pxBuildSymbol (в DOM-заглушке insertAdjacentHTML — no-op)
   assert.match(renderSrc, /function registerSprites\(\)\s*\{\s*const defs = document\.getElementById\('sp-defs'\);\s*for \(const id in PX_ART\)/,
     'все PX_ART-символы попадают в спрайт-дефы');

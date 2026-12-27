@@ -61,7 +61,7 @@ export const SKILLS = [
   { id: 'mend', name: '🩹 Перевязка', icon: '🩹', cost: 15, costs: [15, 28],
     uses: 1, usesPerLv: 1, cooldown: 0, target: null,
     desc: `лечит ${SKILL_MEND_HEAL} HP`,
-    lvText: lv => `лечит ${mendHeal(lv)} HP`,
+    lvText: lv => `Восстанавливает ${mendHeal(lv)} HP`,
     apply({ state, level = 1 }) {
       const missing = Math.max(0, state.playerMaxHp - state.playerHp);
       if (missing <= 0) return null; // лечить нечего — заряд не расходуется
@@ -72,7 +72,7 @@ export const SKILLS = [
   { id: 'ward', name: '🛡 Стойка', icon: '🛡', cost: 16, costs: [16, 30],
     uses: 1, usesPerLv: 1, cooldown: 0, target: null,
     desc: `+${SKILL_WARD_BLOCK} блока (блок сохраняется между ходами)`,
-    lvText: lv => `+${wardBlock(lv)} блока (сохраняется между ходами)`,
+    lvText: lv => `+${wardBlock(lv)} блока. Остаток не сгорает.`,
     apply({ state, level = 1 }) {
       const amount = wardBlock(level);
       state.block += amount;
@@ -83,7 +83,7 @@ export const SKILLS = [
     perTurn: SKILL_SWAP_PER_TURN, perTurnPerLv: SKILL_SWAP_PER_TURN_LEVEL,
     cooldown: 0, target: 'pair',
     desc: 'поменять местами две любые плитки',
-    lvText: lv => `поменять местами две любые плитки (${swapPerTurn(lv)} в ходу)`,
+    lvText: lv => `Меняет две плитки местами без сдвига. Лимит за ход — ${swapPerTurn(lv)}.`,
     apply({ state, from, to }) {
       if (!state || !Array.isArray(state.grid)) return null;
       const a = state.grid[from], b = state.grid[to];
@@ -94,8 +94,8 @@ export const SKILLS = [
     } },
   { id: 'shuffle', name: '🔀 Перемешивание', icon: '🔀', cost: 17, costs: [17, 30],
     uses: SKILL_SHUFFLE_USES, usesPerLv: 1, cooldown: SKILL_SHUFFLE_COOLDOWN, target: null,
-    desc: 'перемешать все плитки поля',
-    lvText: () => 'перемешать все плитки поля',
+    desc: 'Перемешивает поле',
+    lvText: () => 'Перемешивает поле',
     apply({ state, shuffle }) {
       if (typeof shuffle !== 'function' || !state || !Array.isArray(state.grid)) return null;
       shuffle(state.grid); // состав колоды тот же: перемешиваются те же 15 плиток и пустая клетка
@@ -103,8 +103,8 @@ export const SKILLS = [
     } },
   { id: 'aim', name: '🎯 Прицел', icon: '🎯', cost: 18, costs: [18, 32],
     uses: 1, usesPerLv: 1, cooldown: SKILL_AIM_COOLDOWN, target: 'topBattle',
-    desc: `+${SKILL_AIM_BONUS} к силе боевой плитки до конца хода`,
-    lvText: lv => `+${aimBonus(lv)} к силе боевой плитки до конца хода`,
+    desc: `+${SKILL_AIM_BONUS} к силе оружия вверху до конца хода`,
+    lvText: lv => `+${aimBonus(lv)} к силе оружия вверху до конца хода`,
     apply({ state, index, level = 1 }) {
       const tile = state && Array.isArray(state.grid) ? state.grid[index] : null;
       if (!tile) return null;

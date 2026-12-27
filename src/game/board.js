@@ -21,6 +21,25 @@ export function shuffle(a) {
   return a;
 }
 
+export const PIN_RESERVE = 6;
+export function pinnedColumn(state) {
+  if (!state.pin || state.movesLeft < PIN_RESERVE) return -1;
+  const col = state.grid.indexOf(state.pin);
+  return col >= 0 && col < 4 ? col : -1;
+}
+
+// Сохраняем именно выбранный экземпляр, даже если его двойник заточен иначе.
+export function nextTurnShuffle(state) {
+  const col = pinnedColumn(state);
+  shuffle(state.grid);
+  if (col >= 0) {
+    const i = state.grid.indexOf(state.pin);
+    [state.grid[col], state.grid[i]] = [state.grid[i], state.grid[col]];
+  }
+  state.pin = null;
+  return col;
+}
+
 export function rnd(n) { return Math.floor(Math.random() * n); }
 
 export function tileDef(id) { return TILE_BY_ID.get(id) || null; }
@@ -477,6 +496,17 @@ export function replaceDeckTile(deckIds, oldId, newId, idx = -1) {
 // Счётчик копий id в колоде.
 export function deckCopies(deckIds, id) {
   return (deckIds || []).filter(x => x === id).length;
+}
+
+// Костёр: одна копия меняет специализацию, сохраняя личную заточку.
+const EVOLUTIONS = new Map([
+  ['sword','echo'], ['dagger','fang'], ['axe','hammer'], ['meat','potion'],
+  ['power','totem'], ['chest','scale'], ['shield','spikes'], ['snare','poison'],
+  ['poison','plague'], ['fire','meteor'], ['echo','berserk'], ['totem','crown'],
+]);
+export function evolutionFor(deck, i) {
+  const to = EVOLUTIONS.get(deck[i]);
+  return to && deckCopies(deck, to) < MAX_COPIES ? to : null;
 }
 
 export function isAdjacent(a, b) {

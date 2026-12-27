@@ -300,7 +300,34 @@ function previewState(source, extra = {}) {
 // дальнейшие плитки/яд/атаку, а вероятностные исходы взвешиваются по своим шансам.
 // Щит стража (enemyShield) поглощает урон до HP, поэтому «прочность» врага в распределении —
 // это HP + щит: смерть наступает при V <= 0, а HP-урон = max(0, hp0 − V).
+// Одна выбранная руна за залп. Цель определяется по расстановке до первого удара.
+export const RUNES = [
+  { id: 'blade', name: 'Натиск', icon: 'sword', base: 2, hint: 'Из двух соседних атак в верхнем ряду сильнее левая.', effect: 'к урону левого оружия в первой паре' },
+  { id: 'guard', name: 'Оплот', icon: 'shield', base: 2, hint: 'Щит или Весы сильнее, если вверху есть оружие.', effect: 'к силе первого щита или весов' },
+  { id: 'moon', name: 'Затмение', icon: 'gem', base: 4, hint: 'В верхнем ряду только одно оружие. Под ним плитка ↑+.', effect: 'к урону единственного оружия над усилителем ↑+' },
+];
+export const RUNE_STEPS = [0, 3, 8];
+
+export function runePlan(state, id = state.rune) {
+  const rune = RUNES.find(r => r.id === id);
+  if (!rune) return { col: -1, bonus: 0 };
+  const xp = Math.max(0, Math.min(8, Math.trunc(state.runeXP?.[id]) || 0));
+  const level = RUNE_STEPS.filter(step => xp >= step).length;
+  const row = state.grid.slice(0, 4);
+  const fighter = tile => tile?.type === 'attack' || tile?.type === 'vampire';
+  let col = -1;
+  if (id === 'blade') col = row.findIndex((t,i) => fighter(t) && fighter(row[i+1]));
+  if (id === 'guard' && row.some(fighter)) col = row.findIndex(t => t?.type === 'block' || t?.type === 'trade');
+  if (id === 'moon' && row.filter(fighter).length === 1) {
+    const i = row.findIndex(fighter);
+    if (colBoostInfo(state.grid, i).boost > 0) col = i;
+  }
+  const power = rune.base + level - 1;
+  return { ...rune, xp, level, power, col, bonus: col < 0 ? 0 : power };
+}
+
 export function forecastTurn(state, meta = {}) {
+  const rune = runePlan(state);
   const grid = state.grid || [];
   const enemy = state.enemy || { trait: null, armor: 0 };
   const enemyTrait = enemy.trait || null;
@@ -340,7 +367,8 @@ export function forecastTurn(state, meta = {}) {
     if (!top) continue;
 
     const boostInfo = colBoostInfo(grid, col);
-    const boost = boostInfo.boost + (compass[col] || 0);
+    tileForecast.rune = rune.col === col ? rune.bonus : 0;
+    const boost = boostInfo.boost + (compass[col] || 0) + tileForecast.rune;
     const penalty = colCurse(grid, col, meta);
     // Сила с учётом правил самой плитки («Эхо» — соседи, «Берсерк» — половина HP), затем ↑+ и проклятие.
     const basePower = tileBasePower(grid, col, top, playerHp, playerMaxHp);
@@ -698,7 +726,8 @@ export function forecastTurn(state, meta = {}) {
   const turnContinues = playerHpAfterColumns > 0;
   let finalDurability = hpDist;
   if (reflectDurability && !definitelyDeadBeforeAttack && turnContinues) {
-    finalDurability = mixDistributions(hpDist, reflectDurability, pReflect * aliveAfterPoison);
+    // Обе ветви уже включают нулевую прочность после залпа.
+    finalDurability = mixDistributions(hpDist, reflectDurability, pReflect);
   }
   // HP-урон = max(0, hp0 − V): щит стража поглощает урон до HP (как в dealToEnemy).
   const hpDamageDist = new Map();
@@ -726,6 +755,7 @@ export function forecastTurn(state, meta = {}) {
   return {
     tiles,
     totals: {
+      killChance: Math.min(1, Math.max(0, finalDurability.get(0) || 0)),
       damage: totalDamage,     // сырой урон по врагу (как в логах/баннере боя)
       hpDamage,                // фактическое снятие HP (щит поглощает часть урона)
       directDamage,

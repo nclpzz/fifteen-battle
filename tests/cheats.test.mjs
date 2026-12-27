@@ -103,3 +103,27 @@ test('Читы вне боя не ломают состояние (урон/по
   assert.equal(st.movesLeft, moves0, 'вне боя сдвиги не меняются');
   assert.equal(st.phase, 'map');
 });
+
+test('Переход на 75-й акт усиливает бой, сохраняя фактические победы и рекорд', async () => {
+  state.init();
+  cheats.cheatActions.winNow();
+  state.skipDraft();
+  const { wins, best } = state.meta;
+  for (let i = 1; i < 75; i++) cheats.cheatActions.nextAct();
+  state.startBattle({ type: 'battle' });
+  assert.equal(state.runStats.map.act, 75);
+  assert.equal(state.runStats.wins, 1);
+  assert.equal(state.meta.wins, wins);
+  assert.equal(state.meta.best, best);
+  const { enemy, enemyMaxHp, enemyAtk } = state.gameState;
+  assert.equal(enemy.id, 'zombie');
+  assert.equal(enemyMaxHp, 1638);
+  assert.equal(enemyAtk, 60);
+  const { makeEnemy, ENEMIES } = await import('../src/data/enemies.js');
+  const zombie = () => 1.5 / ENEMIES.length;
+  for (const type of ['battle', 'elite', 'boss']) {
+    const natural = makeEnemy(222, zombie, { type });
+    assert.deepEqual(makeEnemy(1, zombie, { type }, { act: 75 }), natural);
+    assert.deepEqual(makeEnemy(250, zombie, { type }, { act: 75 }), makeEnemy(250, zombie, { type }));
+  }
+});

@@ -35,7 +35,7 @@ test('включённый эксперимент: 96 → 67 только у с�
     assert.equal(makeEnemy(0, Math.random, { type: 'elite' }, { act: 1 }).hp, 96 + Math.round(96 * 0.25));
     assert.equal(makeEnemy(0, Math.random, { type: 'boss' }, { act: 1 }).hp, 96 + Math.round(96 * 0.30));
     // акт 2 — не стартовый узел акта 1
-    assert.equal(makeEnemy(0, Math.random, { type: 'battle' }, { act: 2 }).hp, 96);
+    assert.equal(makeEnemy(0, Math.random, { type: 'battle' }, { act: 2 }).hp, 96 + 3 * 7);
     // последующие узлы/победы: враг уже другой или wins > 0
     assert.equal(makeEnemy(1, Math.random, { type: 'battle' }, { act: 1 }).id, 'zombie');
     assert.equal(makeEnemy(1, Math.random, { type: 'battle' }, { act: 1 }).hp, 84 + 7);

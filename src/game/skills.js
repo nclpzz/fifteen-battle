@@ -163,8 +163,8 @@ export function skillBlockedText(status) {
   switch (status.reason) {
     case 'not-battle': return 'навыки работают только в бою';
     case 'gameover': return 'бой окончен';
-    case 'busy': return 'идёт расчёт хода — подожди';
-    case 'no-charges': return 'заряды на этот бой закончились';
+    case 'busy': return 'идёт залп';
+    case 'no-charges': return 'заряды закончились до следующего боя';
     case 'cooldown': return status.cooldownLeft > 0
       ? `перезарядка: ${status.cooldownLeft} ${turnsWord(status.cooldownLeft)}`
       : 'лимит применений в этом ходу исчерпан';
@@ -175,7 +175,7 @@ export function skillBlockedText(status) {
 // Короткая подсказка «почему нельзя купить/открыть навык».
 export function skillBlockedBuyText(acquire) {
   if (!acquire) return 'недоступно';
-  if (acquire.reason === 'no-slot') return `все ${MAX_SKILL_SLOTS} слота навыков заняты — нужен свободный слот`;
+  if (acquire.reason === 'no-slot') return `все ${MAX_SKILL_SLOTS} слота навыков заняты`;
   if (acquire.reason === 'maxed') return 'навык уже максимального уровня';
   return 'недоступно';
 }

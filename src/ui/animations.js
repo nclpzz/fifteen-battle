@@ -216,6 +216,8 @@ function impactCamera(power, zoomScale) {
     G.killTweensOf(app, 'x,y,scale');
     const amp = power >= 2 ? 11 : 5.5;
     const steps = power >= 2 ? 9 : 6;
+    // Прерывание сильного удара обычным не должно оставлять увеличенную сцену.
+    if (!zoomScale) G.set(app, { scale: 1 });
     const tl = G.timeline();
     if (zoomScale) {
       tl.fromTo(app, { scale: zoomScale },

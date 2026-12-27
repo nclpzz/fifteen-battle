@@ -31,12 +31,12 @@ export function skillGoods() {
     cost: skill.cost,
     uses: skill.uses || 1,
     usesPerLv: skill.usesPerLv,
-    desc: `${skillDesc(skill, 1)} · ${skillCharges(skill, 1)} раз за бой`,
-    lvText: lv => `${skillDesc(skill, lv)} · ${skillCharges(skill, lv)} раз за бой`,
+    desc: skillDesc(skill, 1),
+    lvText: lv => skillDesc(skill, lv),
     apply({ meta, addLog }, lv = 1) {
       const level = setSkillLevel(meta, skill.id, lv);
       if (!level) return null; // слотов нет — навык не записан (покупка так же заблокирована)
-      const text = `${skillDesc(skill, level)} · ${skillCharges(skill, level)} раз за бой`;
+      const text = skillDesc(skill, level);
       if (typeof addLog === 'function') {
         addLog(`${skill.name}: ${level > 1 ? `уровень ${level}` : 'навык открыт'} — ${skillDesc(skill, level)}`, 'log-me');
       }
@@ -128,7 +128,10 @@ export function restoreOffer(rec) {
 // Как долго действует эффект покупки (для рюкзака и карточки товара).
 export function inventoryDuration(good, lv = 1) {
   const group = groupInfo(goodGroup(good));
-  if (goodGroup(good) === 'skill') return `${group.duration} · ${skillCharges(good, lv)} раз за бой`;
+  if (goodGroup(good) === 'skill') {
+    const charges = skillCharges(good, lv);
+    return `${group.duration} · ${charges} ${charges >= 2 && charges <= 4 ? 'раза' : 'раз'} за бой`;
+  }
   return group.duration;
 }
 

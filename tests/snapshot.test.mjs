@@ -543,3 +543,22 @@ test('снимок: ссылка tempCurse, «Прицел» и сброс не�
   assert.equal(curseRef.id, 'curse');
   assert.equal(rs.tempCurse.turnsLeft, 2);
 });
+test('Старый бой на 75-м акте сохраняет долю HP и бонус атаки при повторной загрузке', async () => {
+  installDomStub();
+  const state = await reload();
+  state.init();
+  state.runStats.wins = 1;
+  state.startBattle({ type: 'battle' });
+  state.runStats.map.act = 75;
+  state.gameState.enemyHp = 65;
+  state.gameState.enemyAtk += 2;
+  state.saveRunNow();
+  for (let i = 0; i < 2; i++) {
+    const game = await resume();
+    assert.equal(game.gameState.enemy.id, 'zombie');
+    assert.equal(game.gameState.enemyMaxHp, 1638);
+    assert.equal(game.gameState.enemyHp, 1170);
+    assert.equal(game.gameState.enemyAtk, 62);
+    game.saveRunNow();
+  }
+});

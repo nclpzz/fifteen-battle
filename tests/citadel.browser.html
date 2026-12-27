@@ -1,0 +1,196 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<title>Проверка арены 2.0</title>
+<style>body{margin:0;background:#111;color:white}iframe{display:block;border:0;width:100vw;height:100vh}output{position:fixed;top:0;background:#163;color:#fff;font:12px monospace}output.error{background:#900}</style>
+<output id="result">RUN</output>
+<script type="module">
+// Запускать только в чистом тестовом профиле. Не заменяем существующие игровые данные.
+const result = document.querySelector('output');
+const frame = document.createElement('iframe');
+const failures = [];
+const check = (ok, name) => { if (!ok) throw new Error(name); };
+const mode = location.hash.slice(1);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const navigate = url => new Promise(resolve => {
+  frame.onload = resolve;
+  frame.src = url;
+});
+try {
+  check(!Object.keys(localStorage).some(k => k.startsWith('pyat_')), 'Требуется пустой тестовый профиль');
+  document.body.prepend(frame);
+  await navigate('../index.html');
+  let w = frame.contentWindow;
+  const el = id => frame.contentDocument.getElementById(id);
+  const click = id => el(id).click();
+  const audit = () => {
+    const doc = frame.contentDocument;
+    check(doc.documentElement.scrollHeight <= w.innerHeight + 1, 'Высота ' + [doc.documentElement.scrollHeight,w.innerHeight,...Array.from(doc.body.children,e=>e.id+':'+e.scrollHeight)]);
+    check(doc.documentElement.scrollWidth <= w.innerWidth, 'Ширина');
+    check(el('board').children.length === 16, '16 клеток');
+    check(el('endTurn').getBoundingClientRect().bottom <= w.innerHeight, 'Залп за пределами экрана');
+  };
+  const watch = () => {
+    w.addEventListener('error', e => failures.push(e.message));
+    w.addEventListener('unhandledrejection', e => failures.push(String(e.reason)));
+  };
+  watch();
+  await frame.contentDocument.fonts.ready;
+  audit();
+  const script = w.document.createElement('script');
+  script.type = 'module';
+  script.textContent = 'import * as game from "./src/game/state.js"; import * as ui from "./src/ui/render.js"; import {cheatActions} from "./src/game/cheats.js"; window.fixture = {game, ui, cheatActions};';
+  w.document.body.append(script);
+  for (let i=0; i<30 && !w.fixture; i++) await wait(16);
+  const {game, ui} = w.fixture;
+  const st = game.gameState;
+  const hero = el('heroSprite');
+  check(hero.naturalWidth === 32 && hero.naturalHeight === 36, 'Спрайт героя');
+  check(w.getComputedStyle(hero).imageRendering === 'pixelated', 'Сглаживание героя');
+  check(w.getComputedStyle(w.document.body,'::before').filter.includes('blur('), 'Фон');
+  check(w.getComputedStyle(el('campaignInfo')).fontSize === '20px', 'Шрифт кампании');
+  if (mode === 'enemies') {
+    const motion = w.matchMedia('(prefers-reduced-motion:no-preference)').matches;
+    check(w.getComputedStyle(el('tutorialHint')).animationName === (motion ? 'hintPulse' : 'none'), 'Рамка обучения');
+  }
+  click('tempoBtn');
+  const hint = st.tutorial.hint;
+  el('board').children[hint.from].click();
+  check(st.movesLeft === 19, 'Первый сдвиг');
+  const col = hint.to;
+  el('board').children[col].dispatchEvent(new w.MouseEvent('contextmenu', { bubbles:true,cancelable:true }));
+  check(st.pin === st.grid[col], 'Закрепление');
+  const pinned = st.pin;
+  el('runeChoices').querySelector('.ready')?.click();
+  if (!st.rune) el('runeChoices').querySelector('button').click();
+  check(!!st.rune, 'Руна');
+  if (mode === 'campaign') click('campaignBtn');
+  if (mode === 'act75') {
+    const { cheatActions } = w.fixture;
+    cheatActions.winNow();
+    click('draftSkip');
+    for (let i = 1; i < 75; i++) cheatActions.nextAct();
+    w.document.querySelector('.map-node.avail.type-battle').click();
+    await wait(1200);
+    check(game.runStats.wins === 1 && game.runStats.map.act === 75, 'Акт 75 после одной победы');
+    check(st.enemy.id === 'zombie', 'Семейство');
+    check(el('enemyHpText').textContent === '1638/1638', 'HP ' + el('enemyHpText').textContent);
+    check(el('enemyAtkText').textContent === '60', 'Атака');
+    audit();
+  }
+  if (mode === 'enemies') {
+    const {ENEMIES} = await import('../src/data/enemies.js');
+    const checkImage = async img => {
+      for (let i = 0; i < 100 && !img.complete; i++) await wait(25);
+      check(img.naturalWidth && img.naturalHeight, 'Не загружен ' + img.src);
+    };
+    for (const e of ENEMIES) {
+      st.enemy = { ...e };
+      ui.updateUI();
+      const img = el('enemyPortrait').querySelector('img');
+      await checkImage(img);
+      check(img.src.endsWith('/img/' + e.id + '_pixel.png'), e.id);
+      check(w.getComputedStyle(img).imageRendering === 'pixelated', 'Пиксели ' + e.id);
+      audit();
+    }
+    click('deckBtn');
+    click('deckTabBestiary');
+    const beasts = el('lorePanel').querySelectorAll('.beast img');
+    check(beasts.length === ENEMIES.length, 'Бестиарий');
+    await Promise.all([...beasts].map(checkImage));
+  }
+  if (mode === 'type') {
+    await wait(2500); // окончание подсказки первого хода перерисовывает поле
+    const {makeTile} = await import('../src/game/board.js');
+    st.grid[8] = makeTile('snare');
+    ui.render();
+    el('board').children[8].focus();
+    check(!el('tileTip').classList.contains('hidden'), 'Подсказка капкана');
+    for (const selector of ['#tileTip .tt-desc', '.inv-promise', '.rune-choice']) {
+      const node = w.document.querySelector(selector);
+      const style = w.getComputedStyle(node);
+      check(style.fontFamily.includes('Saga Pixel') && w.document.fonts.check(style.fontWeight + ' ' + style.fontSize + ' "Saga Pixel"', 'Капкан'), 'Шрифт ' + selector);
+    }
+  }
+  if (mode === 'layout') {
+    const bad = [];
+    const sizes = [[1280,625],[1280,720],[1366,768],[1440,810],[1440,900],[1600,900],[1920,1080]];
+    for (const [width,height] of sizes) {
+      frame.style.width = width + 'px';
+      frame.style.height = height + 'px';
+      for (const turns of [0, 2]) {
+        st.enemyFrost = {amt:2,turns};
+        st.enemyPoison = {dmg:3,turns};
+        st.enemyShield = turns;
+        ui.updateUI();
+        await wait(40);
+        try { audit(); } catch (e) { bad.push(width+'x'+height+' effects='+turns+' '+e.message.slice(0,18)); }
+      }
+    }
+    check(!bad.length, bad.join(' | '));
+  }
+  if (mode === 'status') {
+    st.enemyFrost = {amt:2,turns:2};
+    st.enemyPoison = {dmg:3,turns:2};
+    st.enemyShield = 4;
+    ui.updateUI();
+    audit();
+    check(!el('poisonTag').classList.contains('hidden') && !el('frostTag').classList.contains('hidden'), 'Статусы');
+  }
+  if (!['board','campaign','status','layout','type','enemies','act75'].includes(mode)) {
+    await game.endTurn();
+    await wait(800);
+    check(st.turn === 2 && st.grid[col] === pinned, 'Сохранение после залпа');
+    audit();
+    if (mode === 'full') {
+      for(let i=0; i<24 && st.phase==='battle'; i++) {
+        const ready = el('runeChoices').querySelector('.ready');
+        if (ready && ready.getAttribute('aria-pressed') !== 'true') ready.click();
+        el('board').children[col].dispatchEvent(new w.MouseEvent('contextmenu', {bubbles:true,cancelable:true}));
+        await game.endTurn();
+      }
+      check(st.phase === 'draft', 'Гоблин не побеждён');
+      el('draftOffers').querySelector('button').click();
+      el('pickTiles').querySelector('button').click();
+      check(st.phase === 'map','Выбор трофея');
+      el('mapCanvas').querySelector('.type-shop.avail').click();
+      check(st.phase === 'shop','Лавка');
+      const offer = el('shopOffers').querySelector('.offer:not(:disabled)');
+      if (offer) {
+        offer.click();
+        await wait(550);
+        const item = el('invList').querySelector('.inv-slot:not(.inv-slot-empty)');
+        check(item && w.getComputedStyle(item).boxShadow === 'none', 'Обводка покупки');
+      }
+      click('toMapBtn');
+      el('mapCanvas').querySelector('.type-battle.avail').click();
+      check(st.phase === 'battle' && st.enemy.id === 'zombie','Второй бой');
+      audit();
+    } else {
+      st.enemyHp = 0;
+      game.victory();
+    }
+    if (mode === 'shop') {
+      click('draftSkip');
+      el('mapCanvas').querySelector('.type-shop.avail').click();
+      check(st.phase === 'shop','Лавка');
+    }
+    if (mode === 'map') click('draftSkip');
+    if (mode === 'book') { click('deckBtn'); click('deckTabBestiary'); }
+    if (mode === 'fire') { st.phase = 'campfire'; ui.renderCampfire(); click('campfireEvolve'); }
+    if (mode === 'resume') {
+      await navigate('../index.html?resume');
+      watch();
+      click('continueBtn');
+      check(!el('draftOverlay').classList.contains('hidden'), 'Возврат к награде');
+      check(el('tempoBtn').textContent.includes('4'), 'Сохранение темпа');
+      click('draftSkip');
+      check(!el('mapOverlay').classList.contains('hidden'), 'Карта');
+    }
+  }
+  await wait(500);
+  check(!failures.length, failures.join(', '));
+  result.textContent = 'PASS ' + mode;
+} catch (error) {
+  result.className = 'error';
+  result.textContent = 'FAIL ' + error.stack;
+}
+</script></html>
