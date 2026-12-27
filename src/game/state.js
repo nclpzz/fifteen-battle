@@ -153,10 +153,11 @@ function finishTutorial(resolved, note) {
   if (note) addLog(note);
 }
 
-// Подсказка устарела (другой ход, конец хода, новый бой): больше не показываем.
+// Перед залпом убираем и подсказку, и результат учебного сдвига.
 function expireTutorial() {
-  if (!state || !state.tutorial || state.tutorial.resolved) return;
-  finishTutorial('moved', 'Обучение пропущено.');
+  if (!state.tutorial) return;
+  if (!state.tutorial.resolved) finishTutorial('moved', 'Обучение пропущено.');
+  state.tutorial = null;
 }
 
 // «Пропустить» в плашке подсказки: закрывает обучение навсегда, ничего не тратит.

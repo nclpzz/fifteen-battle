@@ -202,6 +202,13 @@ test('первый ход стартового боя: подсказка, ве�
   state.onTileClick(hint.from);
   assert.equal(st.phase, 'battle', 'ноль сдвигов не завершает ход автоматически');
   assert.equal(st.turn, 1);
+
+  const tutorialHint = document.getElementById('tutorialHint');
+  assert.equal(tutorialHint.classList.contains('hidden'), false, 'результат виден до залпа');
+  const volley = state.endTurn();
+  assert.equal(tutorialHint.classList.contains('hidden'), true, 'результат скрыт до показа расчёта урона');
+  await volley;
+  assert.equal(tutorialHint.classList.contains('hidden'), true, 'результат не возвращается после залпа');
 });
 
 test('иной ход убирает устаревший совет и закрывает обучение', async () => {
